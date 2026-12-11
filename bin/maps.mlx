@@ -1,0 +1,557 @@
+(* Maps: the world, drawn from OpenFreeMap's tiles, and places found in it
+   with Photon. The map fills the window, and the panel floats over it. *)
+
+open Guitype
+module R = Reactive
+module Camera = Tiles.Camera
+module Place = Places.Place
+module Photon = Places.Photon
+
+let signature = "application/x-vnd.sente-maps"
+let copyright = "https://openfreemap.org"
+
+(* Where it opens the first time: the world. *)
+let world : Camera.t = { x = 0.53; y = 0.36; zoom = 2. }
+
+(* From the last letter typed to the search. *)
+let pause = Mtime.Span.(350 * ms)
+let frame = Mtime.Span.(16 * ms)
+
+(* Fewer find most of the world. *)
+let shortest = 2
+
+type control = Zoom of float | Credit
+
+let credit = "OpenFreeMap \u{a9} OpenMapTiles  Data from OpenStreetMap"
+
+let draw_controls ~is_offline ({ width; height; em; _ } : Drawing.size) =
+  let size = Float.round (em *. 2.4) in
+  let button i text by =
+    let right = width -. em in
+    let bottom = height -. (em *. 2.4) -. (Float.of_int i *. size) in
+    let rect : Drawing.rect =
+      { left = right -. size; top = bottom -. size; right; bottom }
+    in
+    [
+      Drawing.button rect;
+      Drawing.text ~align:Center Panel_text ~size:(em *. 1.2)
+        { x = right -. (size /. 2.); y = bottom -. (size /. 2.) }
+        text;
+      Drawing.area rect (Zoom by);
+    ]
+  in
+  let small = em *. 0.75 in
+  let left = width -. Drawing.text_width ~size:small credit -. em in
+  let note = "The map could not be reached" in
+  let offline =
+    if is_offline then
+      [
+        Drawing.fill Panel
+          (Drawing.rounded
+             {
+               left = 0.;
+               top = height -. (em *. 2.);
+               right = Drawing.text_width ~size:em note +. (em *. 2.);
+               bottom = height;
+             });
+        Drawing.text Panel_text ~size:em { x = em; y = height -. em } note;
+      ]
+    else []
+  in
+  let strip : Drawing.rect =
+    { left; top = height -. (small *. 1.6); right = width; bottom = height }
+  in
+  List.concat
+    [
+      offline;
+      button 1 "+" 1.;
+      button 0 "\u{2212}" (-1.);
+      [
+        Drawing.fill
+          (Faded (Rgb (Color.rgb ~red:255 ~green:255 ~blue:255), 0.75))
+          (Drawing.rounded strip);
+        Drawing.text
+          (Rgb (Color.rgb ~red:70 ~green:66 ~blue:60))
+          ~size:small
+          { x = left +. (em /. 2.); y = height -. (small *. 0.8) }
+          credit;
+        Drawing.area strip Credit;
+      ];
+    ]
+
+let draw_map ~(camera : Camera.t) ~shown ~pinned ~is_offline
+    ({ width; height; _ } as size : Drawing.size) =
+  let picture =
+    match (shown : Atlas.shown option) with
+    | None -> []
+    | Some { picture; from; width = w; height = h } ->
+        let x, y = Camera.point camera ~width ~height ~x:from.x ~y:from.y in
+        let grown = Float.pow 2. (camera.zoom -. from.zoom) in
+        let left = x -. (w *. grown /. 2.) and top = y -. (h *. grown /. 2.) in
+        [
+          Drawing.pixels picture
+            {
+              left;
+              top;
+              right = left +. (w *. grown);
+              bottom = top +. (h *. grown);
+            };
+        ]
+  in
+  let pin (place : Place.t) =
+    let at =
+      Camera.at ~latitude:place.latitude ~longitude:place.longitude ~zoom:0.
+    in
+    let x, y = Camera.point camera ~width ~height ~x:at.x ~y:at.y in
+    Pin.draw ~height:33. Pin.red { x; y }
+  in
+  List.concat
+    [
+      [
+        Drawing.fill
+          (Rgb (Color.rgb ~red:245 ~green:242 ~blue:234))
+          (Drawing.rounded
+             { left = 0.; top = 0.; right = width; bottom = height });
+      ];
+      picture;
+      Option.fold pinned ~none:[] ~some:pin;
+      draw_controls ~is_offline size;
+    ]
+
+(* A place so framed that it shows whole, beside the panel. *)
+let framing ~width ~beside (place : Place.t) : Camera.t =
+  let zoom =
+    match place.across with
+    | Some (west, east) ->
+        Float.log2 ((width -. beside) *. 360. /. (512. *. (east -. west)))
+        -. 0.4
+    | None -> 16.
+  in
+  let zoom = Float.max 2. (Float.min 16. zoom) in
+  let zoom = Float.floor (zoom *. 2.) /. 2. in
+  let camera =
+    Camera.at ~latitude:place.latitude ~longitude:place.longitude ~zoom
+  in
+  Camera.pan camera ~x:(beside /. 2.) ~y:0.
+
+let maps ~sw ~domains ~mono_clock ~language () =
+  let store = Store.make () in
+  let start = Option.value (Store.view store) ~default:world in
+  let camera, set_camera = R.create_signal start in
+  let atlas = Atlas.make ~sw ~domains ~mono_clock ~store ~language ~camera in
+  let mode, set_mode = R.create_signal ~equals:( == ) Panel.Closed in
+  let chosen, set_chosen = R.create_signal ~equals:( == ) None in
+  let text, set_text = R.create_signal "" in
+  let found, set_found = R.create_signal ~equals:( == ) [] in
+  let note, set_note = R.create_signal "" in
+  let favorites, set_favorites =
+    R.create_signal ~equals:( == ) (Store.favorites store)
+  in
+  let recent, set_recent =
+    R.create_signal ~equals:( == ) (Store.recent store)
+  in
+  let picked, pick = R.create_signal ~equals:( == ) None in
+  let size = ref (0., 0.) in
+  let room, set_room = R.create_signal 300. in
+  let is_favorite place = List.exists (Place.same place) (R.get favorites) in
+  let rows =
+    R.create_memo (fun () ->
+        let here = R.untrack (fun () -> R.get camera) in
+        let row place =
+          Listing.Found
+            {
+              place;
+              is_favorite = is_favorite place;
+              away =
+                Place.away ~latitude:(Camera.latitude here)
+                  ~longitude:(Camera.longitude here) place;
+            }
+        in
+        let group heading most places =
+          match List.filteri (fun i _ -> i < most) places with
+          | [] -> []
+          | places -> Listing.Heading heading :: List.map row places
+        in
+        let others = List.filter (fun p -> not (is_favorite p)) in
+        match String.trim (R.get text) with
+        (* The name of a place chosen is not a search. *)
+        | asked when String.equal asked "" || Option.is_some (R.get chosen) ->
+            group "Recent" 4 (others (R.get recent))
+            @ group "Favorites" Int.max_int (R.get favorites)
+        | asked -> (
+            let called = List.filter (Place.called asked) in
+            let kept = called (R.get favorites) in
+            let lately = others (called (R.get recent)) in
+            let known = kept @ lately in
+            let news =
+              List.filter
+                (fun p -> not (List.exists (Place.same p) known))
+                (R.get found)
+            in
+            group "Favorites" 4 kept @ group "Recent" 2 lately
+            @ (if List.is_empty known then List.map row news
+               else group "Places" Int.max_int news)
+            @ match R.get note with "" -> [] | note -> [ Listing.Note note ]))
+  in
+  (* The first, until the arrow keys choose one that is still there. *)
+  let selected =
+    R.create_memo ~equals:( == ) (fun () ->
+        let places = Listing.places (R.get rows) in
+        match R.get picked with
+        | Some place when List.exists (Place.same place) places -> Some place
+        | Some _ | None -> List.nth_opt places 0)
+  in
+  let is_selected place =
+    Option.fold (R.get selected) ~none:false ~some:(Place.same place)
+  in
+  let step by =
+    let places = Listing.places (R.get rows) in
+    let at = Option.value (List.find_index is_selected places) ~default:(-1) in
+    Option.iter
+      (fun place -> R.set pick (Some place))
+      (List.nth_opt places
+         (Int.max 0 (Int.min (List.length places - 1) (at + by))))
+  in
+  let is_listing () =
+    match R.get mode with
+    | Panel.Listing -> true
+    | Panel.Closed | Panel.Card _ -> false
+  in
+  let fold () =
+    R.set set_mode
+      (match R.get chosen with
+      | Some place -> Panel.Card place
+      | None -> Panel.Closed)
+  in
+  let unfold () =
+    R.set pick None;
+    if List.is_empty (R.get rows) then fold () else R.set set_mode Panel.Listing
+  in
+  let asked = ref 0 in
+  let background f =
+    Eio.Fiber.fork_daemon ~sw (fun () ->
+        f ();
+        `Stop_daemon)
+  in
+  let search text =
+    incr asked;
+    let this = !asked in
+    if String.length text < shortest then (
+      R.set set_found [];
+      R.set set_note "")
+    else (
+      if List.is_empty (R.get found) then R.set set_note "Searching\u{2026}";
+      background (fun () ->
+          Eio.Time.Mono.sleep_span mono_clock pause;
+          if !asked = this then
+            let here = R.get camera in
+            let answer =
+              Store.ask store
+                (Photon.search ~latitude:(Camera.latitude here)
+                   ~longitude:(Camera.longitude here) text)
+            in
+            if !asked = this then
+              R.batch (fun () ->
+                  match Option.map Photon.read answer with
+                  | Some (Ok []) ->
+                      R.set set_found [];
+                      R.set set_note "No results"
+                  | Some (Ok places) ->
+                      R.set set_found places;
+                      R.set set_note ""
+                  | Some (Error `Unreadable) | None ->
+                      R.set set_found [];
+                      R.set set_note "The search could not be reached")))
+  in
+  let on_text text =
+    R.set set_chosen None;
+    R.set set_text text;
+    search (String.trim text);
+    unfold ()
+  in
+  let choose place =
+    incr asked;
+    R.set set_chosen (Some place);
+    R.set set_text place.Place.name;
+    R.set set_mode (Panel.Card place)
+  in
+  let focus_map = ref ignore in
+  let go place =
+    choose place;
+    R.set set_recent (Store.remember store place);
+    let width, _ = !size in
+    let beside = (Panel.width +. 2.) *. Drawing.font_size () in
+    R.set set_camera (framing ~width ~beside place);
+    Atlas.redraw atlas;
+    !focus_map ()
+  in
+  let clear () =
+    incr asked;
+    R.batch (fun () ->
+        R.set set_chosen None;
+        R.set set_text "";
+        R.set set_found [];
+        R.set set_note "";
+        R.set set_mode Panel.Closed)
+  in
+  let what_is_here (at : Drawing.point) =
+    let width, height = !size in
+    let x, y = Camera.place (R.get camera) ~width ~height ~x:at.x ~y:at.y in
+    let there : Camera.t = { x; y; zoom = 0. } in
+    let latitude = Camera.latitude there in
+    let longitude = Camera.longitude there in
+    let dropped : Place.t =
+      {
+        name = "Dropped pin";
+        kind = "";
+        where = "";
+        latitude;
+        longitude;
+        across = None;
+      }
+    in
+    choose dropped;
+    let this = !asked in
+    background (fun () ->
+        let answer = Store.ask store (Photon.nearest ~latitude ~longitude) in
+        match Option.map Photon.read answer with
+        | Some (Ok (place :: _)) when !asked = this ->
+            R.batch (fun () -> choose { place with latitude; longitude })
+        | Some (Ok _ | Error `Unreadable) | None -> ())
+  in
+  (* A zoom on its way: to what, and about which point. *)
+  let target = ref start.zoom and about = ref (0., 0.) in
+  let is_zooming = ref false in
+  let zoom_by by at =
+    let from = if !is_zooming then !target else (R.get camera).zoom in
+    target := Float.max Camera.least (Float.min Camera.most (from +. by));
+    about := at;
+    if not !is_zooming then (
+      is_zooming := true;
+      background (fun () ->
+          while !is_zooming do
+            Eio.Time.Mono.sleep_span mono_clock frame;
+            if !is_zooming then (
+              let now = R.get camera in
+              let left = !target -. now.zoom in
+              let arrived = Float.abs left < 0.02 in
+              let zoom =
+                if arrived then !target else now.zoom +. (left *. 0.3)
+              in
+              let width, height = !size and x, y = !about in
+              R.set set_camera (Camera.zoom_at now ~width ~height ~x ~y zoom);
+              if arrived then (
+                is_zooming := false;
+                Atlas.redraw atlas))
+          done))
+  in
+  let zoom_middle by =
+    let width, height = !size in
+    zoom_by by (width /. 2., height /. 2.)
+  in
+  let pan x y =
+    is_zooming := false;
+    R.set set_camera (Camera.pan (R.get camera) ~x ~y)
+  in
+  let held : Drawing.point option ref = ref None and dragged = ref 0. in
+  let on_pointer (what : Canvas.pointer) (at : Drawing.point) =
+    match what with
+    | Pressed ->
+        fold ();
+        held := Some at;
+        dragged := 0.
+    | Double_pressed -> zoom_by 1. (at.x, at.y)
+    | Secondary_pressed -> what_is_here at
+    | Dragged ->
+        Option.iter
+          (fun (from : Drawing.point) ->
+            let x = at.x -. from.x and y = at.y -. from.y in
+            pan x y;
+            dragged := !dragged +. Float.hypot x y;
+            held := Some at;
+            if !dragged > 110. then (
+              dragged := 0.;
+              Atlas.redraw atlas))
+          !held
+    | Released ->
+        held := None;
+        if !dragged > 0. then Atlas.redraw atlas
+    | Scrolled by -> zoom_by (-.by *. 0.5) (at.x, at.y)
+  in
+  let focus_field = ref ignore in
+  let on_map_key (key : Canvas.key) =
+    let go x y =
+      pan x y;
+      Atlas.redraw atlas
+    in
+    match key with
+    | Left -> go 90. 0.
+    | Right -> go (-90.) 0.
+    | Up -> go 0. 90.
+    | Down -> go 0. (-90.)
+    | Typed ('+' | '=') -> zoom_middle 1.
+    | Typed '-' -> zoom_middle (-1.)
+    | Typed ' ' -> ()
+    | Typed c ->
+        on_text (String.make 1 c);
+        !focus_field ()
+    | Page_up | Page_down | Home | End | Enter | Backspace | Delete | Command _
+      ->
+        ()
+  in
+  let on_field_key (key : Canvas.key) =
+    match key with
+    | Down -> if is_listing () then step 1 else unfold ()
+    | Up -> if is_listing () then step (-1)
+    | Enter -> if is_listing () then Option.iter go (R.get selected)
+    | Left | Right | Page_up | Page_down | Home | End | Backspace | Delete
+    | Typed _ | Command _ ->
+        ()
+  in
+  let set_favorite on =
+    Option.iter
+      (fun place ->
+        (if on then Store.add_favorite else Store.forget_favorite) store place;
+        R.set set_favorites (Store.favorites store))
+      (R.get chosen)
+  in
+  let chosen_is_favorite () =
+    Option.fold (R.get chosen) ~none:false ~some:is_favorite
+  in
+  let on_press = function
+    | Zoom by -> zoom_middle by
+    | Credit -> (
+        match
+          Program.start ~arguments:[ copyright ] "/boot/system/bin/open"
+        with
+        | Ok () -> ()
+        | Error e -> prerr_endline (Program.error_to_string e))
+  in
+  let draw () =
+    let camera = R.get camera in
+    let shown = R.get (Atlas.shown atlas) in
+    let pinned = R.get chosen in
+    let is_offline = R.get (Atlas.offline atlas) in
+    fun ({ width; height; em; _ } as s : Drawing.size) ->
+      size := (width, height);
+      Atlas.resize atlas width height;
+      R.set set_room (Float.max (em *. 6.) (height -. (em *. 9.)));
+      draw_map ~camera ~shown ~pinned ~is_offline s
+  in
+  let copy_location () =
+    let place : Place.t =
+      match R.get chosen with
+      | Some place -> place
+      | None ->
+          let here = R.get camera in
+          {
+            name = "";
+            kind = "";
+            where = "";
+            latitude = Camera.latitude here;
+            longitude = Camera.longitude here;
+            across = None;
+          }
+    in
+    Clipboard.copy (Place.coordinates place)
+  in
+  let field, panel =
+    Panel.make ~mode ~room ~text ~on_text ~on_key:on_field_key
+      ~on_press:(fun () -> if not (is_listing ()) then unfold ())
+      ~on_clear:(fun () ->
+        clear ();
+        !focus_field ();
+        unfold ())
+      ~rows ~is_selected ~on_open:go ~is_favorite:chosen_is_favorite
+      ~on_favorite:set_favorite
+  in
+  let map =
+    <Backdrop draw=(draw ()) on_press on_pointer on_key=on_map_key>
+      <Frame align=Left valign=Top width=(Exactly Panel.width)>
+        <Column margin_left=(Ems 1.) margin_top=(Ems 1.)>panel</Column>
+      </Frame>
+    </Backdrop>
+  in
+  (focus_field := fun () -> View.focus field);
+  (focus_map := fun () -> View.focus map);
+  let escape () =
+    if is_listing () then fold () else clear ();
+    !focus_map ()
+  in
+  let find () =
+    !focus_field ();
+    unfold ()
+  in
+  let map_menu =
+    <Menu title="Map">
+      <Menu.Item shortcut=(Command 'f') on_click=find>"Find a place"</Menu.Item>
+      <Menu.Item
+        shortcut=(Command 'd')
+        enabled=(Option.is_some (R.get chosen))
+        checked=(chosen_is_favorite ())
+        on_click=(fun () -> set_favorite (not (chosen_is_favorite ())))>
+        "Favorite"
+      </Menu.Item>
+      <Menu.Item shortcut=(Shift_command 'c') on_click=copy_location>
+        "Copy location"
+      </Menu.Item>
+    </Menu>
+  in
+  let view_menu =
+    <Menu title="View">
+      <Menu.Item shortcut=(Command '+') on_click=(fun () -> zoom_middle 1.)>
+        "Zoom in"
+      </Menu.Item>
+      <Menu.Item shortcut=(Command '-') on_click=(fun () -> zoom_middle (-1.))>
+        "Zoom out"
+      </Menu.Item>
+    </Menu>
+  in
+  let quit () =
+    Store.keep_view store (R.get camera);
+    App.quit ()
+  in
+  App.on_quit quit;
+  <Window
+    title="Maps"
+    size=(82., 50.)
+    margin=No_spacing
+    menus=[ map_menu; view_menu ]
+    shortcuts=[
+                (Window.Escape, escape);
+                (Command (Char '='), fun () -> zoom_middle 1.);
+              ]
+    on_close=quit>
+    map
+  </Window>;
+  !focus_field ()
+
+(* Of the names of places, as the system's words are. *)
+let language () =
+  let of_ name =
+    match Sys.getenv_opt name with
+    | Some value when String.length value >= 2 ->
+        Some (String.lowercase_ascii (String.sub value 0 2))
+    | Some _ | None -> None
+  in
+  match List.find_map of_ [ "LC_MESSAGES"; "LANG" ] with
+  | Some language when not (String.equal language "c.") -> language
+  | Some _ | None -> "en"
+
+let () =
+  Eio_main.run @@ fun env ->
+  Eio.Switch.run @@ fun sw ->
+  App.main ~id:signature
+    ~about:
+      {
+        name = "Maps";
+        version = "0.1";
+        description =
+          "The world, from OpenStreetMap. A search is sent to photon.komoot.io.";
+        maker = "Sente";
+        since = 2026;
+      }
+    (maps ~sw
+       ~domains:(Eio.Stdenv.domain_mgr env)
+       ~mono_clock:(Eio.Stdenv.mono_clock env)
+       ~language:(language ()))

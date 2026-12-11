@@ -1,0 +1,4 @@
+(tests
+ (names test_tiles test_places)
+ (deps london.pbf)
+ (libraries tiles places alcotest))
