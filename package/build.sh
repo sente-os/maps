@@ -1,5 +1,5 @@
 #!/bin/bash
-NAME=maps VERSION=0.1 REVISION=1
+NAME=maps VERSION=0.1.0 REVISION=1
 SUMMARY="Maps, a map of the world"
 DESCRIPTION="A map of the world to move over and zoom into, which finds streets, \
 towns and places as you type and keeps your favorites. The map and its search \

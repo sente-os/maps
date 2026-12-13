@@ -39,3 +39,12 @@ package/  its package's build and icon; sente-os/packages builds it
 
 From a script, start it with `GUI_TRACE=1`, and drive it with `hey
 application/x-vnd.sente-maps`.
+
+## Releasing
+
+A release is made by hand, *Release Maps* in its Actions, at the version
+`package/build.sh` names: semantic, `0.2.0`, and new, the About's too.
+`CHANGES.md` has an entry for it, which is its notes: a sentence saying what
+the release is, then `### New`, `### Fixed` or `### Upgrading`. A change a
+user meets adds its line there in the same commit, under `## Unreleased`
+until the version is set.
