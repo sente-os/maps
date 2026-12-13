@@ -46,13 +46,7 @@ let make ~camera ~width ~height tiles =
 let shapes t = List.rev t.shapes
 let spots t = t.spots
 let add t shape = t.shapes <- shape :: t.shapes
-
-let color c : Drawing.color =
-  Rgb
-    (Color.rgb
-       ~red:((c lsr 16) land 0xff)
-       ~green:((c lsr 8) land 0xff)
-       ~blue:(c land 0xff))
+let color c : Drawing.color = Rgb (Color.of_hex c)
 
 let fill t c =
   add t

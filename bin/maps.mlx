@@ -91,9 +91,7 @@ let draw_controls ~is_offline ({ width; height; em; _ } : Drawing.size) =
       button 1 "+" 1.;
       button 0 "\u{2212}" (-1.);
       [
-        Drawing.fill
-          (Faded (Rgb (Color.rgb ~red:255 ~green:255 ~blue:255), 0.75))
-          (Drawing.rounded strip);
+        Drawing.fill (Faded (Rgb Color.white, 0.75)) (Drawing.rounded strip);
         Drawing.text
           (Rgb (Color.rgb ~red:70 ~green:66 ~blue:60))
           ~size:small
@@ -325,7 +323,7 @@ let maps ~sw ~domains ~mono_clock ~language () =
     | Some _, (Some _ | None) | None, _ -> None
   in
   let open_link link =
-    match Program.start ~arguments:[ link ] "/boot/system/bin/open" with
+    match Program.open_url link with
     | Ok () -> ()
     | Error e -> prerr_endline (Program.error_to_string e)
   in
@@ -481,7 +479,7 @@ let maps ~sw ~domains ~mono_clock ~language () =
     | Scrolled by -> zoom_by (-.by *. 0.5) (at.x, at.y)
   in
   let focus_field = ref ignore in
-  let on_map_key (key : Canvas.key) =
+  let on_map_key (key : Key.t) =
     let go x y =
       pan x y;
       Atlas.redraw atlas
@@ -491,23 +489,23 @@ let maps ~sw ~domains ~mono_clock ~language () =
     | Right -> go (-90.) 0.
     | Up -> go 0. 90.
     | Down -> go 0. (-90.)
-    | Typed ('+' | '=') -> zoom_middle 1.
-    | Typed '-' -> zoom_middle (-1.)
-    | Typed ' ' -> ()
-    | Typed c ->
+    | Char ('+' | '=') -> zoom_middle 1.
+    | Char '-' -> zoom_middle (-1.)
+    | Char ' ' -> ()
+    | Char c ->
         on_text (String.make 1 c);
         !focus_field ()
-    | Page_up | Page_down | Home | End | Enter | Backspace | Delete | Command _
-      ->
+    | Page_up | Page_down | Home | End | Enter | Escape | Backspace | Delete
+    | Command _ ->
         ()
   in
-  let on_field_key (key : Canvas.key) =
+  let on_field_key (key : Key.t) =
     match key with
     | Down -> if is_listing () then step 1 else unfold ()
     | Up -> if is_listing () then step (-1)
     | Enter -> if is_listing () then Option.iter go (R.get selected)
-    | Left | Right | Page_up | Page_down | Home | End | Backspace | Delete
-    | Typed _ | Command _ ->
+    | Left | Right | Page_up | Page_down | Home | End | Escape | Backspace
+    | Delete | Char _ | Command _ ->
         ()
   in
   let set_favorite on =
@@ -523,9 +521,7 @@ let maps ~sw ~domains ~mono_clock ~language () =
   let on_press = function
     | Zoom by -> zoom_middle by
     | Credit -> (
-        match
-          Program.start ~arguments:[ copyright ] "/boot/system/bin/open"
-        with
+        match Program.open_url copyright with
         | Ok () -> ()
         | Error e -> prerr_endline (Program.error_to_string e))
   in
@@ -592,25 +588,29 @@ let maps ~sw ~domains ~mono_clock ~language () =
   in
   let map_menu =
     <Menu title="Map">
-      <Menu.Item shortcut=(Command 'f') on_click=find>"Find a place"</Menu.Item>
+      <Menu.Item shortcut=(Command (Char 'f')) on_click=find>
+        "Find a place"
+      </Menu.Item>
       <Menu.Item
-        shortcut=(Command 'd')
+        shortcut=(Command (Char 'd'))
         enabled=(Option.is_some (R.get chosen))
         checked=(chosen_is_favorite ())
         on_click=(fun () -> set_favorite (not (chosen_is_favorite ())))>
         "Favorite"
       </Menu.Item>
-      <Menu.Item shortcut=(Shift_command 'c') on_click=copy_location>
+      <Menu.Item shortcut=(Shift_command (Char 'c')) on_click=copy_location>
         "Copy location"
       </Menu.Item>
     </Menu>
   in
   let view_menu =
     <Menu title="View">
-      <Menu.Item shortcut=(Command '+') on_click=(fun () -> zoom_middle 1.)>
+      <Menu.Item
+        shortcut=(Command (Char '+')) on_click=(fun () -> zoom_middle 1.)>
         "Zoom in"
       </Menu.Item>
-      <Menu.Item shortcut=(Command '-') on_click=(fun () -> zoom_middle (-1.))>
+      <Menu.Item
+        shortcut=(Command (Char '-')) on_click=(fun () -> zoom_middle (-1.))>
         "Zoom out"
       </Menu.Item>
     </Menu>
@@ -626,7 +626,7 @@ let maps ~sw ~domains ~mono_clock ~language () =
     margin=No_spacing
     menus=[ map_menu; view_menu ]
     shortcuts=[
-                (Window.Escape, escape);
+                (Key.Escape, escape);
                 (Command (Char '='), fun () -> zoom_middle 1.);
               ]
     on_close=quit>

@@ -65,8 +65,8 @@ let draw ~height color (tip : Drawing.point) =
   in
   [
     Drawing.fill color shape;
-    Drawing.stroke (Mixed (color, rgb 0 0 0, 0.3)) ~width:1. shape;
-    Drawing.fill (rgb 255 255 255)
+    Drawing.stroke (Mixed (color, Rgb Color.black, 0.3)) ~width:1. shape;
+    Drawing.fill (Rgb Color.white)
       (Drawing.circle (at 0. (-22.)) ~radius:(4. *. scale));
   ]
 

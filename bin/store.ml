@@ -1,7 +1,7 @@
 (* What Maps keeps between its runs: the place it was left at, the places
    looked up and the favorites, in its settings, and tiles, in its cache. *)
 
-module Haiku = Guitype.Haiku
+module Files = Guitype.Files
 module Download = Guitype.Download
 module Camera = Tiles.Camera
 module Place = Places.Place
@@ -19,8 +19,8 @@ let folder path =
 
 let make () =
   let within parent name = folder (Filename.concat parent name) in
-  let settings = within (Haiku.Folder.find Settings) "Maps" in
-  let cache = within (Haiku.Folder.find Cache) "Maps" in
+  let settings = within (Files.folder Settings) "Maps" in
+  let cache = within (Files.folder Cache) "Maps" in
   {
     settings;
     favorites = within settings "Favorites";
