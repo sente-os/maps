@@ -1,5 +1,6 @@
 module Place = Places.Place
 module Photon = Places.Photon
+module Osm = Places.Osm
 
 let bridge : Place.t =
   {
@@ -9,6 +10,7 @@ let bridge : Place.t =
     latitude = 51.5055;
     longitude = -0.0754;
     across = Some (-0.08, -0.07);
+    osm = "way/4256246";
   }
 
 let keeps () =
@@ -17,6 +19,7 @@ let keeps () =
     | Some p ->
         Alcotest.(check bool) "same" true (Place.same place p);
         Alcotest.(check string) "where" place.where p.where;
+        Alcotest.(check string) "osm" place.osm p.osm;
         Alcotest.(check bool)
           "across"
           (Option.is_some place.across)
@@ -24,11 +27,35 @@ let keeps () =
     | None -> Alcotest.fail "not read"
   in
   back bridge;
-  back { bridge with across = None; where = "" };
+  back { bridge with across = None; where = ""; osm = "" };
+  (* As Maps kept it before it knew elements. *)
+  Alcotest.(check (option string))
+    "older" (Some "")
+    (Option.map
+       (fun (p : Place.t) -> p.osm)
+       (Place.of_text "A\nB\nC\n1 2 0 0\n"));
   List.iter
     (fun text ->
       Alcotest.(check bool) text true (Option.is_none (Place.of_text text)))
     [ ""; "a\nb\nc"; "a\nb\nc\n1 2 3"; "a\nb\nc\n1 x 3 4"; "\nb\nc\n1 2 3 4" ]
+
+(* Tower Gateway's railway and its station are a few steps apart. *)
+let same () =
+  let gateway : Place.t =
+    {
+      bridge with
+      name = "Tower Gateway";
+      kind = "Railway";
+      latitude = 51.5105;
+      longitude = -0.0745;
+    }
+  in
+  let station = { gateway with kind = "Station"; latitude = 51.5108 } in
+  Alcotest.(check bool) "itself" true (Place.same gateway gateway);
+  Alcotest.(check bool)
+    "nearby" true
+    (Place.same gateway { gateway with latitude = 51.5106 });
+  Alcotest.(check bool) "another kind" false (Place.same gateway station)
 
 let called () =
   Alcotest.(check bool) "any case" true (Place.called "BRIDGE" bridge);
@@ -74,12 +101,64 @@ let asks () =
     "https://photon.komoot.io/api/?q=caf%C3%A9%20%26&limit=12&lat=51.51&lon=-0.08"
     (Photon.search ~latitude:51.5055 ~longitude:(-0.0754) "caf\u{e9} &")
 
+let numbers () =
+  Alcotest.(check string) "node" "node/12866448583" (Osm.of_id 128664485831);
+  Alcotest.(check string) "way" "way/7" (Osm.of_id 72);
+  Alcotest.(check string) "none" "" (Osm.of_id 0);
+  Alcotest.(check string) "not one" "" (Osm.of_id 75)
+
+let details () =
+  match
+    Osm.read
+      {|{"elements":[{"type":"node","id":1,"tags":{"name":"Piccolino",
+        "addr:housenumber":"9","addr:street":"Prorizna Street",
+        "addr:city":"Kyiv","addr:postcode":"01001",
+        "opening_hours":"Mo-Fr 09:00-22:00; Sa,Su 10:00-23:00",
+        "contact:phone":"+380 44 000 0000","website":"https://example.org",
+        "cuisine":"italian;pizza","wheelchair":"limited",
+        "internet_access":"wlan","outdoor_seating":"yes"}}]}|}
+  with
+  | Ok d ->
+      Alcotest.(check string)
+        "address" "9 Prorizna Street, Kyiv 01001" d.address;
+      Alcotest.(check (list string))
+        "hours"
+        [ "Mo-Fr 09:00-22:00"; "Sa,Su 10:00-23:00" ]
+        d.hours;
+      Alcotest.(check string) "phone" "+380 44 000 0000" d.phone;
+      Alcotest.(check string) "website" "https://example.org" d.website;
+      Alcotest.(check (list string))
+        "facts"
+        [
+          "Italian, pizza";
+          "Limited wheelchair access";
+          "Wi-Fi";
+          "Outdoor seating";
+        ]
+        d.facts
+  | Error `Unreadable -> Alcotest.fail "unreadable"
+
+let bare () =
+  match Osm.read {|{"elements":[{"type":"way","id":2}]}|} with
+  | Ok d -> Alcotest.(check bool) "empty" true (Osm.is_empty d)
+  | Error `Unreadable -> Alcotest.fail "unreadable"
+
 let () =
   let test name f = Alcotest.test_case name `Quick f in
   Alcotest.run "places"
     [
       ( "place",
-        [ test "is kept" keeps; test "is called" called; test "is away" away ]
-      );
+        [
+          test "is kept" keeps;
+          test "is one" same;
+          test "is called" called;
+          test "is away" away;
+        ] );
       ("photon", [ test "reads" reads; test "asks" asks ]);
+      ( "osm",
+        [
+          test "numbers elements" numbers;
+          test "reads details" details;
+          test "reads a bare one" bare;
+        ] );
     ]

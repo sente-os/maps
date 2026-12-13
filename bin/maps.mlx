@@ -5,6 +5,7 @@ open Guitype
 module R = Reactive
 module Camera = Tiles.Camera
 module Place = Places.Place
+module Osm = Places.Osm
 module Photon = Places.Photon
 
 let signature = "application/x-vnd.sente-maps"
@@ -15,7 +16,30 @@ let world : Camera.t = { x = 0.53; y = 0.36; zoom = 2. }
 
 (* From the last letter typed to the search. *)
 let pause = Mtime.Span.(350 * ms)
+
+(* What a name on the map may be that has no address of its own. *)
+let areas =
+  [
+    "Continent";
+    "Country";
+    "State";
+    "City";
+    "Town";
+    "Village";
+    "Suburb";
+    "Quarter";
+    "Neighbourhood";
+    "Hamlet";
+    "Ocean";
+    "Sea";
+    "Lake";
+    "Bay";
+    "Strait";
+    "River";
+  ]
+
 let frame = Mtime.Span.(16 * ms)
+let a_moment = Mtime.Span.(1500 * ms)
 
 (* Fewer find most of the world. *)
 let shortest = 2
@@ -84,7 +108,7 @@ let draw_map ~(camera : Camera.t) ~shown ~pinned ~is_offline
   let picture =
     match (shown : Atlas.shown option) with
     | None -> []
-    | Some { picture; from; width = w; height = h } ->
+    | Some { picture; from; width = w; height = h; _ } ->
         let x, y = Camera.point camera ~width ~height ~x:from.x ~y:from.y in
         let grown = Float.pow 2. (camera.zoom -. from.zoom) in
         let left = x -. (w *. grown /. 2.) and top = y -. (h *. grown /. 2.) in
@@ -193,16 +217,22 @@ let maps ~sw ~domains ~mono_clock ~language () =
                else group "Places" Int.max_int news)
             @ match R.get note with "" -> [] | note -> [ Listing.Note note ]))
   in
-  (* The first, until the arrow keys choose one that is still there. *)
+  (* The first, until the arrow keys choose one that is still there. It is a
+     row, not a place: two rows may be of one place, or look as if they were. *)
   let selected =
     R.create_memo ~equals:( == ) (fun () ->
         let places = Listing.places (R.get rows) in
-        match R.get picked with
-        | Some place when List.exists (Place.same place) places -> Some place
-        | Some _ | None -> List.nth_opt places 0)
+        let row picked =
+          match List.find_opt (( == ) picked) places with
+          | Some row -> Some row
+          | None -> List.find_opt (Place.same picked) places
+        in
+        match Option.bind (R.get picked) row with
+        | Some row -> Some row
+        | None -> List.nth_opt places 0)
   in
   let is_selected place =
-    Option.fold (R.get selected) ~none:false ~some:(Place.same place)
+    Option.fold (R.get selected) ~none:false ~some:(( == ) place)
   in
   let step by =
     let places = Listing.places (R.get rows) in
@@ -269,11 +299,42 @@ let maps ~sw ~domains ~mono_clock ~language () =
     search (String.trim text);
     unfold ()
   in
+  (* What OpenStreetMap says of the place chosen, once it has said it. *)
+  let told = Hashtbl.create 32 and asking = Hashtbl.create 4 in
+  let details, set_details = R.create_signal ~equals:( == ) None in
+  let look_up (place : Place.t) =
+    match (place.osm, Hashtbl.find_opt told place.osm) with
+    | "", _ -> ()
+    | osm, Some d -> R.set set_details (Some (osm, d))
+    | osm, None when Hashtbl.mem asking osm -> ()
+    | osm, None ->
+        Hashtbl.replace asking osm ();
+        background (fun () ->
+            let answer = Store.ask store (Osm.address osm) in
+            Hashtbl.remove asking osm;
+            match Option.map Osm.read answer with
+            | Some (Ok d) ->
+                Hashtbl.replace told osm d;
+                R.set set_details (Some (osm, d))
+            | Some (Error `Unreadable) | None -> ())
+  in
+  let chosen_details () =
+    match (R.get chosen, R.get details) with
+    | Some (place : Place.t), Some (osm, d) when String.equal place.osm osm ->
+        Some d
+    | Some _, (Some _ | None) | None, _ -> None
+  in
+  let open_link link =
+    match Program.start ~arguments:[ link ] "/boot/system/bin/open" with
+    | Ok () -> ()
+    | Error e -> prerr_endline (Program.error_to_string e)
+  in
   let choose place =
     incr asked;
     R.set set_chosen (Some place);
     R.set set_text place.Place.name;
-    R.set set_mode (Panel.Card place)
+    R.set set_mode (Panel.Card place);
+    look_up place
   in
   let focus_map = ref ignore in
   let go place =
@@ -308,6 +369,7 @@ let maps ~sw ~domains ~mono_clock ~language () =
         latitude;
         longitude;
         across = None;
+        osm = "";
       }
     in
     choose dropped;
@@ -318,6 +380,40 @@ let maps ~sw ~domains ~mono_clock ~language () =
         | Some (Ok (place :: _)) when !asked = this ->
             R.batch (fun () -> choose { place with latitude; longitude })
         | Some (Ok _ | Error `Unreadable) | None -> ())
+  in
+  (* A name on the map, clicked: the place it names, and, if it is not a
+     town's or a sea's, its address, once Photon has told it. *)
+  let open_named (at : Drawing.point) =
+    let width, height = !size in
+    match R.get (Atlas.shown atlas) with
+    | None -> false
+    | Some shown -> (
+        match Atlas.spot_at shown ~camera:(R.get camera) ~width ~height at with
+        | None -> false
+        | Some ((spot : Style.Map_style.spot), latitude, longitude) ->
+            let named : Place.t =
+              {
+                name = spot.name;
+                kind = spot.kind;
+                where = "";
+                latitude;
+                longitude;
+                across = None;
+                osm = Places.Osm.of_id spot.id;
+              }
+            in
+            choose named;
+            (if not (List.mem spot.kind areas) then
+               let this = !asked in
+               background (fun () ->
+                   let answer =
+                     Store.ask store (Photon.nearest ~latitude ~longitude)
+                   in
+                   match Option.map Photon.read answer with
+                   | Some (Ok (place :: _)) when !asked = this ->
+                       choose { named with where = place.where }
+                   | Some (Ok _ | Error `Unreadable) | None -> ()));
+            true)
   in
   (* A zoom on its way: to what, and about which point. *)
   let target = ref start.zoom and about = ref (0., 0.) in
@@ -354,12 +450,14 @@ let maps ~sw ~domains ~mono_clock ~language () =
     R.set set_camera (Camera.pan (R.get camera) ~x ~y)
   in
   let held : Drawing.point option ref = ref None and dragged = ref 0. in
+  let moved = ref 0. in
   let on_pointer (what : Canvas.pointer) (at : Drawing.point) =
     match what with
     | Pressed ->
         fold ();
         held := Some at;
-        dragged := 0.
+        dragged := 0.;
+        moved := 0.
     | Double_pressed -> zoom_by 1. (at.x, at.y)
     | Secondary_pressed -> what_is_here at
     | Dragged ->
@@ -368,14 +466,18 @@ let maps ~sw ~domains ~mono_clock ~language () =
             let x = at.x -. from.x and y = at.y -. from.y in
             pan x y;
             dragged := !dragged +. Float.hypot x y;
+            moved := !moved +. Float.hypot x y;
             held := Some at;
             if !dragged > 110. then (
               dragged := 0.;
               Atlas.redraw atlas))
           !held
     | Released ->
+        let was_held = Option.is_some !held in
         held := None;
-        if !dragged > 0. then Atlas.redraw atlas
+        if !dragged > 0. then Atlas.redraw atlas;
+        (* A click, not the end of a drag. *)
+        if was_held && !moved < 3. then ignore (open_named at : bool)
     | Scrolled by -> zoom_by (-.by *. 0.5) (at.x, at.y)
   in
   let focus_field = ref ignore in
@@ -451,6 +553,7 @@ let maps ~sw ~domains ~mono_clock ~language () =
             latitude = Camera.latitude here;
             longitude = Camera.longitude here;
             across = None;
+            osm = "";
           }
     in
     Clipboard.copy (Place.coordinates place)
@@ -462,7 +565,12 @@ let maps ~sw ~domains ~mono_clock ~language () =
         clear ();
         !focus_field ();
         unfold ())
-      ~rows ~is_selected ~on_open:go ~is_favorite:chosen_is_favorite
+      ~rows ~is_selected ~on_open:go
+      ~later:(fun f ->
+        background (fun () ->
+            Eio.Time.Mono.sleep_span mono_clock a_moment;
+            f ()))
+      ~details:chosen_details ~on_link:open_link ~is_favorite:chosen_is_favorite
       ~on_favorite:set_favorite
   in
   let map =

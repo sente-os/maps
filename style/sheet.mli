@@ -15,6 +15,17 @@ val make :
   t
 
 val shapes : t -> unit Drawing.t list
+
+type spot = {
+  box : Drawing.rect;  (** Round the name. *)
+  at : Drawing.point;
+  feature : Tile.feature;
+  text : string;
+}
+
+val spots : t -> spot list
+(** The names placed of a [feature], the last first. *)
+
 val fill : t -> int -> unit
 
 val area : t -> ?edge:int -> string -> int -> (Tile.feature -> bool) -> unit
@@ -43,7 +54,15 @@ val again : t -> string -> unit
 (** That the last [once] of a name was not placed after all. *)
 
 val name :
-  t -> face -> ?pad:float -> ?dot:int -> Drawing.point -> string -> bool
-(** Whether there was room. With a [dot], it is under it. *)
+  t ->
+  face ->
+  ?pad:float ->
+  ?dot:int ->
+  ?feature:Tile.feature ->
+  Drawing.point ->
+  string ->
+  bool
+(** Whether there was room. With a [dot], it is under it; with a [feature], it
+    is one of [spots]. *)
 
 val along : t -> face -> Drawing.point array -> string -> bool

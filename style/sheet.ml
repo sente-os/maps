@@ -11,6 +11,14 @@ type t = {
   said : (string, Drawing.point) Hashtbl.t;
   mutable shapes : unit Drawing.t list;
   mutable taken : Drawing.rect list;
+  mutable spots : spot list;
+}
+
+and spot = {
+  box : Drawing.rect;
+  at : Drawing.point;
+  feature : Tile.feature;
+  text : string;
 }
 
 let make ~camera ~width ~height tiles =
@@ -32,9 +40,11 @@ let make ~camera ~width ~height tiles =
     said = Hashtbl.create 64;
     shapes = [];
     taken = [];
+    spots = [];
   }
 
 let shapes t = List.rev t.shapes
+let spots t = t.spots
 let add t shape = t.shapes <- shape :: t.shapes
 
 let color c : Drawing.color =
@@ -295,7 +305,7 @@ let lines face text =
   | [] -> []
   | word :: rest -> go word rest
 
-let name t face ?(pad = 6.) ?dot (p : Drawing.point) text =
+let name t face ?(pad = 6.) ?dot ?feature (p : Drawing.point) text =
   let lines = lines face text in
   let width =
     List.fold_left (fun w line -> Float.max w (text_width face line)) 0. lines
@@ -316,6 +326,10 @@ let name t face ?(pad = 6.) ?dot (p : Drawing.point) text =
   has_room t room
   &&
   (t.taken <- room :: t.taken;
+   Option.iter
+     (fun feature ->
+       t.spots <- { box = room; at = p; feature; text } :: t.spots)
+     feature;
    let each f =
      List.iteri
        (fun i text ->

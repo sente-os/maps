@@ -70,7 +70,8 @@ let draw ~height color (tip : Drawing.point) =
       (Drawing.circle (at 0. (-22.)) ~radius:(4. *. scale));
   ]
 
-let star ~radius (middle : Drawing.point) =
+(* Hollow, it is a place that could be one. *)
+let star ?(filled = true) ~radius (middle : Drawing.point) =
   let corner i : Drawing.point =
     let angle = (Float.of_int i *. Float.pi /. 5.) -. (Float.pi /. 2.) in
     let out = if i land 1 = 0 then radius else radius *. 0.45 in
@@ -80,7 +81,10 @@ let star ~radius (middle : Drawing.point) =
     }
   in
   let shape = Drawing.polygon (List.init 10 corner) in
-  [
-    Drawing.fill (rgb 240 180 30) shape;
-    Drawing.stroke (rgb 170 115 10) ~width:1. shape;
-  ]
+  if filled then
+    [
+      Drawing.fill (rgb 240 180 30) shape;
+      Drawing.stroke (rgb 170 115 10) ~width:1. shape;
+    ]
+  else
+    [ Drawing.stroke (Faded (Document_text, 0.45)) ~width:(radius /. 7.) shape ]

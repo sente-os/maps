@@ -68,6 +68,13 @@ let place feature : Place.t option =
     | [ Some west; _; Some east; _ ] when east > west -> Some (west, east)
     | _ -> None
   in
+  let osm =
+    match (text "osm_type" properties, member "osm_id" properties) with
+    | "N", `Int id -> Printf.sprintf "node/%d" id
+    | "W", `Int id -> Printf.sprintf "way/%d" id
+    | "R", `Int id -> Printf.sprintf "relation/%d" id
+    | _ -> ""
+  in
   match
     ( name,
       List.map number (items (member "coordinates" (member "geometry" feature)))
@@ -83,6 +90,7 @@ let place feature : Place.t option =
           latitude;
           longitude;
           across;
+          osm;
         }
   | _, _ -> None
 

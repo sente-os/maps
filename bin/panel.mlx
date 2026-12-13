@@ -79,90 +79,246 @@ let draw_shape ~is_open ~has_text ({ width; height; _ } : Drawing.size) =
       (if has_text then clear else []);
     ]
 
-let draw_place (place : Place.t) ({ width; _ } : Drawing.size) =
+module Osm = Places.Osm
+
+type line = { text : string; color : Drawing.color; link : string option }
+
+(* Facts that fit a line together, put together; no fact broken. *)
+let wrap ~within facts =
+  let em = em () in
+  let dot = " \u{b7} " in
+  let fits text = Drawing.text_width ~size:em text <= within in
+  List.rev
+    (List.fold_left
+       (fun lines fact ->
+         match lines with
+         | last :: rest when fits (last ^ dot ^ fact) ->
+             (last ^ dot ^ fact) :: rest
+         | lines -> fact :: lines)
+       [] facts)
+
+(* What the card says under the name, a line each: what OpenStreetMap's
+   mappers wrote of it, once it has come, between what Photon said.
+   [within] is how wide a line may be. *)
+let lines ~within (place : Place.t) (details : Osm.details option) =
+  let line ?link ?(color : Drawing.color = Document_text) text =
+    { text; color; link }
+  in
+  let d =
+    Option.value details
+      ~default:
+        {
+          Osm.address = "";
+          hours = [];
+          phone = "";
+          website = "";
+          email = "";
+          facts = [];
+          description = "";
+        }
+  in
+  let shown_site =
+    let drop prefix text =
+      if String.starts_with ~prefix text then
+        String.sub text (String.length prefix)
+          (String.length text - String.length prefix)
+      else text
+    in
+    let site = drop "www." (drop "http://" (drop "https://" d.website)) in
+    if String.ends_with ~suffix:"/" site then
+      String.sub site 0 (String.length site - 1)
+    else site
+  in
+  let most_hours = 4 in
+  List.filter
+    (fun { text; _ } -> not (String.equal text ""))
+    (List.concat
+       [
+         [
+           line ~color:Listing.muted
+             (if String.equal place.kind "" then "Place" else place.kind);
+           line (if String.equal d.address "" then place.where else d.address);
+         ];
+         List.filteri (fun i _ -> i < most_hours) (List.map line d.hours);
+         (if List.length d.hours > most_hours then [ line "\u{2026}" ] else []);
+         [
+           line d.phone;
+           line ~color:Link ~link:d.website shown_site;
+           line ~color:Link ~link:("mailto:" ^ d.email) d.email;
+         ];
+         List.map (line ~color:Listing.muted) (wrap ~within d.facts);
+         [
+           line ~color:Listing.muted d.description;
+           line ~color:Listing.muted (Place.coordinates place);
+         ];
+       ])
+
+let first_line = 3.1
+let step = 1.6
+
+let draw_place place details ({ width; _ } : Drawing.size) =
   let em = em () in
   let at y : Drawing.point = { x = em; y } in
   let within = width -. (2. *. em) in
-  let lines =
-    [
-      ( (if String.equal place.kind "" then "Place" else place.kind),
-        Listing.muted );
-      (place.where, (Document_text : Drawing.color));
-      (Place.coordinates place, Listing.muted);
-    ]
-  in
   Drawing.text ~bold:true ~within Document_text ~size:(em *. 1.35)
     (at (em *. 1.3))
-    place.name
-  :: List.mapi
-       (fun i (text, color) ->
-         Drawing.text ~within color ~size:em
-           (at (em *. (3.1 +. (1.6 *. Float.of_int i))))
-           text)
-       (List.filter (fun (text, _) -> not (String.equal text "")) lines)
+    place.Place.name
+  :: List.concat
+       (List.mapi
+          (fun i { text; color; link } ->
+            let y = em *. (first_line +. (step *. Float.of_int i)) in
+            Drawing.text ~within color ~size:em (at y) text
+            ::
+            (match link with
+            | Some link ->
+                [
+                  Drawing.area
+                    {
+                      left = em;
+                      top = y -. (em *. 0.9);
+                      right = em +. Drawing.text_width ~size:em text;
+                      bottom = y +. (em *. 0.4);
+                    }
+                    link;
+                ]
+            | None -> []))
+          (lines ~within place details))
 
-let card_height (place : Place.t) =
-  if String.equal place.where "" then 5.7 else 7.3
+let card_height ~within place details =
+  first_line
+  +. (step *. Float.of_int (List.length (lines ~within place details) - 1))
+  +. 1.
 
-(* Pressed while the place is one. A check box has no outline on white. *)
-let favorite ~is_favorite ~on_favorite =
+(* A sign beside the name that does something when pressed and let go over
+   it, as Bento's cards have one. *)
+let icon ~sign ~tip ~on_click =
+  R.untrack @@ fun () ->
+  let hovered, set_hovered = R.create_signal ~equals:Bool.equal false in
+  let pressed = ref false in
   let draw ({ width; height; em; _ } : Drawing.size) =
-    let frame : Drawing.rect =
-      { left = 0.; top = 0.; right = width; bottom = height }
-    in
-    let middle = height /. 2. in
-    Drawing.button ~pressed:(is_favorite ()) frame
-    :: Pin.star ~radius:(em *. 0.75) { x = em *. 1.4; y = middle }
+    let middle : Drawing.point = { x = width /. 2.; y = height /. 2. } in
+    (if R.get hovered then
+       [
+         Drawing.fill
+           (Faded (Document_text, 0.1))
+           (Drawing.circle middle ~radius:(Float.min width height /. 2.));
+       ]
+     else [])
+    @ sign ~em middle
     @ [
-        Drawing.text Panel_text ~size:em
-          { x = em *. 2.5; y = middle }
-          "Favorite";
-        Drawing.area frame ();
+        Drawing.area { left = 0.; top = 0.; right = width; bottom = height } ();
       ]
   in
-  Canvas.make ~width:(Const 7.6)
+  Canvas.make ~width:(Const 2.)
     ~height:(Const (fun _ -> 2.))
     ~grows:(Const Fixed)
     ~draw:(Derived (fun () -> draw))
-    ~on_press:(fun () -> on_favorite (not (is_favorite ())))
+    ~on_press:(fun () ->
+      R.set set_hovered true;
+      pressed := true)
+    ~on_hover:(fun over -> R.set set_hovered (Option.is_some over))
+    ~on_release:(fun () ->
+      let act = !pressed && R.get hovered in
+      pressed := false;
+      if act then on_click ())
+    ~tip:(fun () -> tip ())
     ()
 
-let card ~place ~is_favorite ~on_favorite =
+(* Full while the place is a favorite. *)
+let favorite ~is_favorite ~on_favorite =
+  icon
+    ~sign:(fun ~em middle ->
+      Pin.star ~filled:(is_favorite ()) ~radius:(em *. 0.7) middle)
+    ~tip:(fun () ->
+      if is_favorite () then "Remove from favorites" else "Add to favorites")
+    ~on_click:(fun () -> on_favorite (not (is_favorite ())))
+
+(* Two sheets, one over the other, as copying is drawn. *)
+let copy_sign ~em ({ x; y } : Drawing.point) =
+  let ink : Drawing.color = Faded (Document_text, 0.45) in
+  let sheet dx dy : Drawing.rect =
+    {
+      left = x +. (dx *. em) -. (em *. 0.37);
+      top = y +. (dy *. em) -. (em *. 0.46);
+      right = x +. (dx *. em) +. (em *. 0.37);
+      bottom = y +. (dy *. em) +. (em *. 0.46);
+    }
+  in
+  let back = sheet 0.15 (-0.13) and front = sheet (-0.15) 0.13 in
+  [
+    Drawing.stroke ink ~width:(em /. 10.)
+      (Drawing.rounded ~radius:(em *. 0.08) back);
+    Drawing.fill Document (Drawing.rounded ~radius:(em *. 0.08) front);
+    Drawing.stroke ink ~width:(em /. 10.)
+      (Drawing.rounded ~radius:(em *. 0.08) front);
+  ]
+
+(* A tick, for a moment after copying, that says it was done. *)
+let done_sign ~em ({ x; y } : Drawing.point) =
+  let at dx dy : Drawing.point = { x = x +. (dx *. em); y = y +. (dy *. em) } in
+  [
+    Drawing.stroke Link ~width:(em /. 7.)
+      [
+        Move_to (at (-0.38) 0.02);
+        Line_to (at (-0.1) 0.3);
+        Line_to (at 0.4 (-0.3));
+      ];
+  ]
+
+(* [later f] runs [f] a moment after. *)
+let copy ~place ~later =
+  let copied, set_copied = R.create_signal ~equals:Int.equal 0 in
+  icon
+    ~sign:(fun ~em middle ->
+      if R.get copied > 0 then done_sign ~em middle else copy_sign ~em middle)
+    ~tip:(fun () ->
+      if R.get copied > 0 then "Copied"
+      else "Copy name, address and coordinates")
+    ~on_click:(fun () ->
+      Option.iter
+        (fun (place : Place.t) ->
+          Clipboard.copy
+            (String.concat "\n"
+               (List.filter
+                  (fun line -> not (String.equal line ""))
+                  [ place.name; place.where; Place.coordinates place ]));
+          R.set set_copied (R.get copied + 1);
+          later (fun () -> R.set set_copied (R.get copied - 1)))
+        (place ()))
+
+let card ~place ~details ~on_link ~later ~is_favorite ~on_favorite =
   let inside = ems side in
   <Column
-    spacing=Small margin_left=inside margin_right=inside margin_bottom=(Ems 0.8)>
-    <Canvas
-      width=8.
-      height=(fun _ -> Option.fold (place ()) ~none:0. ~some:card_height)
-      draw=(fun size ->
-             Option.fold (place ()) ~none:[] ~some:(fun place ->
-                 draw_place place size))
-    />
-    <Row margin_left=(Ems 0.6) margin_right=(Ems 0.6)>
-      (favorite ~is_favorite ~on_favorite)
-      <Glue />
-      <Button
-        on_click=(fun () ->
-                     Option.iter
-                       (fun (place : Place.t) ->
-                         Clipboard.copy
-                           (String.concat "\n"
-                              (List.filter
-                                 (fun line -> not (String.equal line ""))
-                                 [
-                                   place.name;
-                                   place.where;
-                                   Place.coordinates place;
-                                 ])))
-                       (place ()))>
-        "Copy"
-      </Button>
+    spacing=Small
+    margin_left=inside
+    margin_right=inside
+    margin_top=(Ems 0.7)
+    margin_bottom=(Ems 0.5)>
+    <Row spacing=No_spacing margin_right=(Ems 0.3)>
+      <Canvas
+        width=8.
+        height=(fun ({ width; em; _ } : Drawing.size) ->
+                 Option.fold (place ()) ~none:0. ~some:(fun place ->
+                     card_height
+                       ~within:(width -. (2. *. em))
+                       place (details ())))
+        draw=(fun size ->
+               Option.fold (place ()) ~none:[] ~some:(fun place ->
+                   draw_place place (details ()) size))
+        on_press=on_link
+      />
+      <Column spacing=No_spacing margin_top=(Ems 0.25)>
+        <Row spacing=No_spacing>
+          (copy ~place ~later) (favorite ~is_favorite ~on_favorite)
+        </Row>
+        <Glue />
+      </Column>
     </Row>
   </Column>
 
 (* [room] is how high the list may be, in points. *)
 let make ~mode ~room ~text ~on_text ~on_key ~on_press ~on_clear ~rows
-    ~is_selected ~on_open ~is_favorite ~on_favorite =
+    ~is_selected ~on_open ~later ~details ~on_link ~is_favorite ~on_favorite =
   let is_listing () =
     match R.get mode with Listing -> true | Closed | Card _ -> false
   in
@@ -226,7 +382,9 @@ let make ~mode ~room ~text ~on_text ~on_key ~on_press ~on_clear ~rows
                 </Row>)
             </Show>
             <Show when_=(Option.is_some (chosen ()))>
-              (fun () -> card ~place:chosen ~is_favorite ~on_favorite)
+              (fun () ->
+                card ~place:chosen ~details ~on_link ~later ~is_favorite
+                  ~on_favorite)
             </Show>
           </Column>
         </Backdrop>
