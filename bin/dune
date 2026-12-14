@@ -1,5 +1,5 @@
 (executable
  (name maps)
- (libraries guitype tiles style places eio eio_main mtime unix yojson)
+ (libraries guitype tiles style places eio eio_main logs mtime unix yojson)
  (preprocess
   (pps ppx_guitype)))

@@ -325,7 +325,9 @@ let maps ~sw ~domains ~mono_clock ~language () =
   let open_link link =
     match Program.open_url link with
     | Ok () -> ()
-    | Error e -> prerr_endline (Program.error_to_string e)
+    | Error e ->
+        Source.L.warn (fun m ->
+            m "a link was not opened: %s" (Program.error_to_string e))
   in
   let choose place =
     incr asked;
@@ -523,7 +525,10 @@ let maps ~sw ~domains ~mono_clock ~language () =
     | Credit -> (
         match Program.open_url copyright with
         | Ok () -> ()
-        | Error e -> prerr_endline (Program.error_to_string e))
+        | Error e ->
+            Source.L.warn (fun m ->
+                m "the map's credit was not opened: %s"
+                  (Program.error_to_string e)))
   in
   let draw () =
     let camera = R.get camera in
@@ -647,6 +652,7 @@ let language () =
   | Some _ | None -> "en"
 
 let () =
+  Log.setup ();
   Eio_main.run @@ fun env ->
   Eio.Switch.run @@ fun sw ->
   App.main ~id:signature

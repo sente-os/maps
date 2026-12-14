@@ -39,7 +39,8 @@ let write path text =
         Out_channel.output_string file text)
   with
   | () -> ()
-  | exception Sys_error why -> prerr_endline ("Maps could not write: " ^ why)
+  | exception Sys_error why ->
+      Source.L.warn (fun m -> m "a file was not written: %s" why)
 
 let remove path =
   match Sys.remove path with () -> () | exception Sys_error _ -> ()
