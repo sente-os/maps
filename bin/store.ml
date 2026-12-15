@@ -6,6 +6,9 @@ module Download = Guitype.Download
 module Camera = Tiles.Camera
 module Place = Places.Place
 
+(* What OpenFreeMap answers of its tiles, as far as it is read here. *)
+type planet = { tiles : string list } [@@deriving wiretype]
+
 type t = {
   settings : string;
   favorites : string;
@@ -146,15 +149,11 @@ let tiles_address t =
   (* Not reached, the one it gave last time may do. *)
   (match fetch ~url:"https://tiles.openfreemap.org/planet" path with
   | Ok () | Error (_ : string) -> ());
-  match Option.map Yojson.Safe.from_string (read path) with
-  | Some (`Assoc fields) -> (
-      match List.assoc_opt "tiles" fields with
-      | Some (`List (`String address :: _))
-        when String.starts_with ~prefix:"https://tiles.openfreemap.org/" address
-        ->
-          Some address
-      | Some _ | None -> None)
-  | Some _ | None | (exception Yojson.Json_error _) -> None
+  match Option.map (Wiretype.Json.decode planet_shape) (read path) with
+  | Some (Ok { tiles = address :: _ })
+    when String.starts_with ~prefix:"https://tiles.openfreemap.org/" address ->
+      Some address
+  | Some (Ok _ | Error (_ : Wiretype.Problem.t list)) | None -> None
 
 let tile_url address ({ z; column; row } : Camera.address) =
   let holes = [ ("{z}", z); ("{x}", column); ("{y}", row) ] in

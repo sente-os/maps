@@ -22,7 +22,14 @@ let of_id id =
     | 3 -> Printf.sprintf "relation/%d" (id / 10)
     | _ -> ""
 
-module Json = Yojson.Safe
+module J = Wiretype
+
+(* What OpenStreetMap answers, as far as it is read here. *)
+
+type element = { tags : (string * string) list [@dict] [@default []] }
+[@@deriving wiretype]
+
+type answer = { elements : element list } [@@deriving wiretype]
 
 let said = function
   | "" -> ""
@@ -94,24 +101,11 @@ let of_tags tag =
   }
 
 let read answer =
-  match Json.from_string answer with
-  | exception Yojson.Json_error _ -> Error `Unreadable
-  | `Assoc fields -> (
-      match List.assoc_opt "elements" fields with
-      | Some (`List (`Assoc element :: _)) ->
-          let tags =
-            match List.assoc_opt "tags" element with
-            | Some (`Assoc tags) -> tags
-            | _ -> []
-          in
-          let tag key =
-            match List.assoc_opt key tags with
-            | Some (`String value) -> value
-            | _ -> ""
-          in
-          Ok (of_tags tag)
-      | _ -> Error `Unreadable)
-  | _ -> Error `Unreadable
+  match J.Json.decode answer_shape answer with
+  | Ok { elements = { tags } :: _ } ->
+      Ok
+        (of_tags (fun key -> Option.value (List.assoc_opt key tags) ~default:""))
+  | Ok { elements = [] } | Error (_ : J.Problem.t list) -> Error `Unreadable
 
 let is_empty d =
   String.equal d.address "" && List.is_empty d.hours && String.equal d.phone ""
