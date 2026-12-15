@@ -25,4 +25,4 @@ mimeset -f "$APP"
 MENU=$STAGE$PREFIX/data/deskbar/menu/Applications
 mkdir -p "$MENU"
 ln -s ../../../../apps/Maps "$MENU/Maps"
-create_package lib:libcurl
+create_package lib:libgmp

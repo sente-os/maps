@@ -2,7 +2,6 @@
    looked up and the favorites, in its settings, and tiles, in its cache. *)
 
 module Files = Guitype.Files
-module Download = Guitype.Download
 module Camera = Tiles.Camera
 module Place = Places.Place
 
@@ -10,6 +9,7 @@ module Place = Places.Place
 type planet = { tiles : string list } [@@deriving wiretype]
 
 type t = {
+  web : Guitype_web.t;
   settings : string;
   favorites : string;
   cache : string;
@@ -20,11 +20,12 @@ let folder path =
   (match Sys.mkdir path 0o755 with () -> () | exception Sys_error _ -> ());
   path
 
-let make () =
+let make web =
   let within parent name = folder (Filename.concat parent name) in
   let settings = within (Files.folder Settings) "Maps" in
   let cache = within (Files.folder Cache) "Maps" in
   {
+    web;
     settings;
     favorites = within settings "Favorites";
     cache;
@@ -135,19 +136,19 @@ let add_favorite t (place : Place.t) =
 let tile_file t ({ z; column; row } : Camera.address) =
   Filename.concat t.tiles (Printf.sprintf "%d-%d-%d.pbf" z column row)
 
-let fetch ~url path =
-  match Download.file ~url path with
+let fetch t ~url path =
+  match Guitype_web.download t.web ~url path with
   | Ok Fetched -> Ok ()
   | Ok Not_found ->
       write path "";
       Ok ()
-  | Error (`Download _ as e) -> Error (Download.error_to_string e)
+  | Error (`Download _ as e) -> Error (Guitype_web.error_to_string e)
 
 (* Where the tiles are: it changes with each new copy of the world. *)
 let tiles_address t =
   let path = Filename.concat t.cache "planet.json" in
   (* Not reached, the one it gave last time may do. *)
-  (match fetch ~url:"https://tiles.openfreemap.org/planet" path with
+  (match fetch t ~url:"https://tiles.openfreemap.org/planet" path with
   | Ok () | Error (_ : string) -> ());
   match Option.map (Wiretype.Json.decode planet_shape) (read path) with
   | Some (Ok { tiles = address :: _ })
@@ -205,6 +206,8 @@ let ask t url =
   Fun.protect
     ~finally:(fun () -> remove path)
     (fun () ->
-      match Download.file ~timeout:Mtime.Span.(10 * s) ~url path with
+      match
+        Guitype_web.download t.web ~timeout:Mtime.Span.(10 * s) ~url path
+      with
       | Ok Fetched -> read path
       | Ok Not_found | Error (`Download _) -> None)

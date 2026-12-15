@@ -156,8 +156,8 @@ let framing ~width ~beside (place : Place.t) : Camera.t =
   in
   Camera.pan camera ~x:(beside /. 2.) ~y:0.
 
-let maps ~sw ~domains ~mono_clock ~language () =
-  let store = Store.make () in
+let maps ~sw ~web ~domains ~mono_clock ~language () =
+  let store = Store.make web in
   let start = Option.value (Store.view store) ~default:world in
   let camera, set_camera = R.create_signal start in
   let atlas = Atlas.make ~sw ~domains ~mono_clock ~store ~language ~camera in
@@ -655,17 +655,21 @@ let () =
   Log.setup ();
   Eio_main.run @@ fun env ->
   Eio.Switch.run @@ fun sw ->
-  App.main ~id:signature
-    ~about:
-      {
-        name = "Maps";
-        version = "0.1.0";
-        description =
-          "The world, from OpenStreetMap. A search is sent to photon.komoot.io.";
-        maker = "Sente";
-        since = 2026;
-      }
-    (maps ~sw
+  let mono_clock = Eio.Stdenv.mono_clock env in
+  let about =
+    {
+      App.name = "Maps";
+      version = "0.1.0";
+      description =
+        "The world, from OpenStreetMap. A search is sent to photon.komoot.io.";
+      maker = "Sente";
+      since = 2026;
+    }
+  in
+  let web =
+    Guitype_web.create ~sw ~net:(Eio.Stdenv.net env) ~mono_clock ~about
+  in
+  App.main ~id:signature ~about
+    (maps ~sw ~web
        ~domains:(Eio.Stdenv.domain_mgr env)
-       ~mono_clock:(Eio.Stdenv.mono_clock env)
-       ~language:(language ()))
+       ~mono_clock ~language:(language ()))

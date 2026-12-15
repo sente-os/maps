@@ -100,7 +100,7 @@ let fetch t address =
               Fun.protect
                 ~finally:(fun () -> Eio.Semaphore.release t.slots)
                 (fun () ->
-                  Store.fetch
+                  Store.fetch t.store
                     ~url:(Store.tile_url template address)
                     (path t address))
             in
