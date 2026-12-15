@@ -9,20 +9,9 @@ LICENSE="MIT" COPYRIGHT="2026 Sente"
 HOMEPAGE="https://getsente.io"
 . "$(dirname "$0")/../lib.sh"
 
-# Run on Haiku from sente-os/packages, which has lib.sh: this folder is its
+# Run from sente-os/packages, which has lib.sh: this folder is its
 # packages/maps, and this repository its src/maps.
-ocaml_libraries
-opam exec -- dune build --profile release bin/maps.exe > "$WORK/build.log" 2>&1
-APP=$STAGE$PREFIX/apps/Maps
-mkdir -p "$(dirname "$APP")"
-cp _build/default/bin/maps.exe "$APP"
-chmod 755 "$APP"
-rc -o "$WORK/Maps.rsrc" "$REPO/packages/maps/Maps.rdef" \
-	"$REPO/packages/maps/Icon.rdef"
-xres -o "$APP" "$WORK/Maps.rsrc"
-mimeset -f "$APP"
+ocaml_program bin/maps.exe apps/Maps Maps.rdef Icon.rdef
 
-MENU=$STAGE$PREFIX/data/deskbar/menu/Applications
-mkdir -p "$MENU"
-ln -s ../../../../apps/Maps "$MENU/Maps"
+deskbar_menu Maps
 create_package lib:libgmp
