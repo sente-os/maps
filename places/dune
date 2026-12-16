@@ -1,3 +1,5 @@
 (library
  (name places)
- (libraries yojson))
+ (libraries wiretype)
+ (preprocess
+  (pps ppx_wiretype)))

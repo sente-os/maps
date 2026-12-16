@@ -20,61 +20,70 @@ let search ~latitude ~longitude text =
 let nearest ~latitude ~longitude =
   Printf.sprintf "%sreverse?lat=%.5f&lon=%.5f" server latitude longitude
 
-module Json = Yojson.Safe
+module J = Wiretype
 
-let member key : Json.t -> Json.t = function
-  | `Assoc fields -> Option.value (List.assoc_opt key fields) ~default:`Null
-  | _ -> `Null
+(* What Photon answers, as far as it is read here. *)
 
-let text key json = match member key json with `String text -> text | _ -> ""
-let items : Json.t -> Json.t list = function `List items -> items | _ -> []
+type properties = {
+  name : string; [@default ""]
+  osm_type : string; [@default ""]
+  osm_id : int option;
+  osm_value : string; [@default ""]
+  housenumber : string; [@default ""]
+  street : string; [@default ""]
+  city : string; [@default ""]
+  state : string; [@default ""]
+  country : string; [@default ""]
+  extent : float list; [@default []]  (** west, north, east, south *)
+}
+[@@deriving wiretype]
 
-let number : Json.t -> float option = function
-  | `Float n -> Some n
-  | `Int n -> Some (Float.of_int n)
-  | _ -> None
+type geometry = { coordinates : float list  (** longitude, latitude *) }
+[@@deriving wiretype]
+
+type feature = { properties : properties; geometry : geometry }
+[@@deriving wiretype]
+
+type answer = { features : J.Value.t list [@default []] } [@@deriving wiretype]
 
 let kind properties =
-  match text "osm_value" properties with
+  match properties.osm_value with
   | "yes" | "house" -> ""
   | kind ->
       String.capitalize_ascii (String.map (function '_' -> ' ' | c -> c) kind)
 
-let place feature : Place.t option =
-  let properties = member "properties" feature in
+let place { properties; geometry } : Place.t option =
   let street =
-    match (text "housenumber" properties, text "street" properties) with
+    match (properties.housenumber, properties.street) with
     | _, "" -> ""
     | "", street -> street
     | number, street -> number ^ " " ^ street
   in
   let name, street =
-    match text "name" properties with
-    | "" -> (street, "")
-    | name -> (name, street)
+    match properties.name with "" -> (street, "") | name -> (name, street)
   in
   let where =
     List.fold_left
       (fun where part ->
         if List.mem part ("" :: name :: where) then where else part :: where)
       []
-      (street
-      :: List.map
-           (fun key -> text key properties)
-           [ "city"; "state"; "country" ])
+      [ street; properties.city; properties.state; properties.country ]
   in
   let across =
-    match List.map number (items (member "extent" properties)) with
-    | [ Some west; _; Some east; _ ] when east > west -> Some (west, east)
+    match properties.extent with
+    | [ west; _; east; _ ] when east > west -> Some (west, east)
     | _ -> None
   in
-  match
-    ( name,
-      List.map number (items (member "coordinates" (member "geometry" feature)))
-    )
-  with
+  let osm =
+    match (properties.osm_type, properties.osm_id) with
+    | "N", Some id -> Printf.sprintf "node/%d" id
+    | "W", Some id -> Printf.sprintf "way/%d" id
+    | "R", Some id -> Printf.sprintf "relation/%d" id
+    | _ -> ""
+  in
+  match (name, geometry.coordinates) with
   | "", _ -> None
-  | name, [ Some longitude; Some latitude ] ->
+  | name, [ longitude; latitude ] ->
       Some
         {
           name;
@@ -83,13 +92,15 @@ let place feature : Place.t option =
           latitude;
           longitude;
           across;
+          osm;
         }
   | _, _ -> None
 
+(* One that is no place hides no other. *)
 let read answer =
-  match Json.from_string answer with
-  | exception Yojson.Json_error _ -> Error `Unreadable
-  | json ->
+  match J.Json.decode answer_shape answer with
+  | Error (_ : J.Problem.t list) -> Error `Unreadable
+  | Ok { features } ->
       let alike (a : Place.t) (b : Place.t) =
         String.equal a.name b.name && String.equal a.where b.where
       in
@@ -97,9 +108,12 @@ let read answer =
         (List.rev
            (List.fold_left
               (fun places feature ->
-                match place feature with
+                match
+                  Option.bind
+                    (Result.to_option (J.of_value feature_shape feature))
+                    place
+                with
                 | Some place when not (List.exists (alike place) places) ->
                     place :: places
                 | Some _ | None -> places)
-              []
-              (items (member "features" json))))
+              [] features))

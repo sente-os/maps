@@ -8,10 +8,42 @@ module Addresses = Camera.Addresses
 
 type shown = {
   picture : Guitype.Picture.t;
+  spots : Style.Map_style.spot list;
   from : Camera.t;
   width : float;
   height : float;
 }
+
+(* The place named at a point of a view of [camera], and where in the world
+   it is: the name under it, or the dot nearest it. *)
+let spot_at shown ~camera ~width ~height (at : Guitype.Drawing.point) =
+  let x, y = Camera.place camera ~width ~height ~x:at.x ~y:at.y in
+  let x, y =
+    Camera.point shown.from ~width:shown.width ~height:shown.height ~x ~y
+  in
+  let near = 4. in
+  let under ({ box; _ } : Style.Map_style.spot) =
+    x >= box.left -. near
+    && x <= box.right +. near
+    && y >= box.top -. near
+    && y <= box.bottom +. near
+  in
+  let away ({ at; _ } : Style.Map_style.spot) =
+    Float.hypot (at.x -. x) (at.y -. y)
+  in
+  match
+    List.sort
+      (fun a b -> Float.compare (away a) (away b))
+      (List.filter under shown.spots)
+  with
+  | [] -> None
+  | spot :: _ ->
+      let x, y =
+        Camera.place shown.from ~width:shown.width ~height:shown.height
+          ~x:spot.at.x ~y:spot.at.y
+      in
+      let there : Camera.t = { x; y; zoom = 0. } in
+      Some (spot, Camera.latitude there, Camera.longitude there)
 
 (* Round the window, for a drag to bring in. *)
 let margin = 160.
@@ -68,7 +100,7 @@ let fetch t address =
               Fun.protect
                 ~finally:(fun () -> Eio.Semaphore.release t.slots)
                 (fun () ->
-                  Store.fetch
+                  Store.fetch t.store
                     ~url:(Store.tile_url template address)
                     (path t address))
             in
@@ -107,7 +139,7 @@ let draw t (camera : Camera.t) width height =
       used
   in
   let language = t.language in
-  let tiles, picture =
+  let tiles, (picture, spots) =
     Eio.Domain_manager.run t.domains (fun () ->
         let tiles =
           List.filter_map
@@ -125,14 +157,14 @@ let draw t (camera : Camera.t) width height =
                   | None -> None))
             sources
         in
-        let drawing =
+        let drawing, spots =
           Style.Map_style.draw ~language ~camera ~width ~height tiles
         in
-        (tiles, Guitype.Canvas.picture ~width ~height drawing))
+        (tiles, (Guitype.Canvas.picture ~width ~height drawing, spots)))
   in
   if Addresses.length t.read > most_read then Addresses.reset t.read;
   List.iter (fun (address, tile) -> Addresses.replace t.read address tile) tiles;
-  R.set t.show (Some { picture; from = camera; width; height })
+  R.set t.show (Some { picture; spots; from = camera; width; height })
 
 let rec run t drawn =
   while t.asked = drawn do

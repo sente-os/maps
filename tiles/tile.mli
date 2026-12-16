@@ -3,6 +3,7 @@
 type kind = Point | Line | Area
 
 type feature = {
+  id : int;  (** [0] where it has none. *)
   kind : kind;
   tags : (string * string) list;
   parts : float array list;

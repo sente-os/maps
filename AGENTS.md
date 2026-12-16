@@ -20,8 +20,8 @@ style/    how the map looks: its colors, roads and names
 places/   a place, and finding one with Photon
 bin/      the program
 test/     tests
-package/  its package's build and icon; sente-os/packages builds it
-          on Haiku
+package/  its package's build and icon; sente-os/packages builds it,
+          on Linux
 ```
 
 ## Rules

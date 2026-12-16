@@ -3,6 +3,7 @@ module Layers = Map.Make (String)
 type kind = Point | Line | Area
 
 type feature = {
+  id : int;
   kind : kind;
   tags : (string * string) list;
   parts : float array list;
@@ -118,9 +119,10 @@ let parts ~extent r =
   List.rev !parts
 
 let feature ~keys ~values ~extent r =
-  let tags = ref [] and kind = ref None and shape = ref None in
+  let tags = ref [] and kind = ref None and shape = ref None and id = ref 0 in
   each_field r (fun field wire ->
       match field with
+      | 1 -> id := varint r
       | 2 ->
           let r = inside r in
           while more r do
@@ -145,7 +147,7 @@ let feature ~keys ~values ~extent r =
       | _ -> skip r wire);
   match (!kind, !shape) with
   | Some kind, Some shape ->
-      Some { kind; tags = !tags; parts = parts ~extent shape }
+      Some { id = !id; kind; tags = !tags; parts = parts ~extent shape }
   | _, None | None, _ -> None
 
 let layer r =

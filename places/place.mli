@@ -5,6 +5,8 @@ type t = {
   latitude : float;
   longitude : float;
   across : (float * float) option;  (** Its west and its east. *)
+  osm : string;
+      (** Its element in OpenStreetMap, [node/123], or [""]. See {!Osm}. *)
 }
 
 val same : t -> t -> bool

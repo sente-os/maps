@@ -223,7 +223,7 @@ let name_places sheet zoom ~name =
       | "", _ | _, None -> ()
       | name, Some (face, pad) ->
           if Sheet.once sheet name p ~far:60. then
-            ignore (Sheet.name sheet face ~pad p name : bool))
+            ignore (Sheet.name sheet face ~pad ~feature:f p name : bool))
     (ranked order (Sheet.points sheet "place"))
 
 let name_waters sheet ~name =
@@ -233,7 +233,7 @@ let name_waters sheet ~name =
     (fun (f, p) ->
       let name = name f in
       if (not (String.equal name "")) && Sheet.once sheet name p ~far:300. then
-        ignore (Sheet.name sheet face p name : bool))
+        ignore (Sheet.name sheet face ~feature:f p name : bool))
     (Sheet.points sheet layer);
   List.iter
     (fun (f, points) ->
@@ -278,16 +278,18 @@ let name_sights sheet zoom ~name =
     | Some (color, first), name ->
         let rank = number "rank" f in
         if first > -1000. && rank > most then None
-        else Some (first +. rank, color, p, name)
+        else Some (first +. rank, color, f, p, name)
   in
   if zoom >= 13.5 then
     List.iter
-      (fun (_, color, p, name) ->
+      (fun (_, color, f, p, name) ->
         if Sheet.once sheet name p ~far:120. then
           ignore
-            (Sheet.name sheet (face color 10.) ~pad:3. ~dot:color p name : bool))
+            (Sheet.name sheet (face color 10.) ~pad:3. ~dot:color ~feature:f p
+               name
+              : bool))
       (ranked
-         (fun (rank, _, _, _) -> rank)
+         (fun (rank, _, _, _, _) -> rank)
          (List.filter_map shown (Sheet.points sheet "poi")))
 
 let name_roads sheet zoom ~name =
@@ -316,6 +318,23 @@ let name_roads sheet zoom ~name =
        (fun (i, _, _) -> Float.of_int i)
        (List.filter_map shown (Sheet.paths sheet "transportation_name")))
 
+type spot = {
+  name : string;
+  kind : string;
+  id : int;
+  at : Drawing.point;
+  box : Drawing.rect;
+}
+
+(* What a feature is, as a person says it: its subclass, or else its class. *)
+let kind f =
+  let said =
+    match (Tile.tag "subclass" f, Tile.tag "class" f) with
+    | "", class_ -> class_
+    | subclass, _ -> subclass
+  in
+  String.capitalize_ascii (String.map (function '_' -> ' ' | c -> c) said)
+
 let draw ~language ~camera ~width ~height tiles =
   let sheet = Sheet.make ~camera ~width ~height tiles in
   let zoom = camera.zoom in
@@ -330,4 +349,10 @@ let draw ~language ~camera ~width ~height tiles =
   name_waters sheet ~name;
   name_sights sheet zoom ~name;
   name_roads sheet zoom ~name;
-  Sheet.shapes sheet
+  let pois = List.map fst (Sheet.points sheet "poi") in
+  ( Sheet.shapes sheet,
+    List.map
+      (fun ({ box; at; feature; text } : Sheet.spot) ->
+        let id = if List.memq feature pois then feature.id else 0 in
+        { name = text; kind = kind feature; id; at; box })
+      (Sheet.spots sheet) )

@@ -1,5 +1,16 @@
 (executable
  (name maps)
- (libraries guitype tiles style places eio eio_main mtime unix yojson)
+ (libraries
+  guitype
+  guitype-web
+  tiles
+  style
+  places
+  eio
+  eio_main
+  logs
+  mtime
+  unix
+  wiretype)
  (preprocess
-  (pps ppx_guitype)))
+  (pps ppx_guitype ppx_wiretype)))
