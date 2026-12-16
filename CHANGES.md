@@ -1,12 +1,21 @@
 # Changes
 
-## Unreleased
+## 0.2.0 (2026-12-16)
 
-### Changed
+The map opens on every system, and moves smoothly.
 
+### New
+
+- A click on a place on the map opens it, and a place says more of itself.
 - A new icon, drawn to Haiku's guidelines: it stands on the same floor as the
   system's own.
-- Built on guitype 0.6.
+- Maps needs no libcurl.
+
+### Fixed
+
+- Maps no longer ends as it draws its first map, as it did on a new air/OS.
+- Dragging the map is smooth: the whole picture was read again each time it
+  moved.
 
 ## 0.1.0 (2026-12-13)
 
