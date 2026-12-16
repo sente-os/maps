@@ -4,7 +4,7 @@
 
 ### Changed
 
-- Built on guitype 0.5.
+- Built on guitype 0.6.
 
 ## 0.1.0 (2026-12-13)
 
