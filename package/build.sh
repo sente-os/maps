@@ -14,4 +14,4 @@ HOMEPAGE="https://getsente.io"
 ocaml_program bin/maps.exe apps/Maps Maps.rdef Icon.rdef
 
 deskbar_menu Maps
-create_package lib:libgmp
+create_package
