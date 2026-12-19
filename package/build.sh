@@ -1,9 +1,8 @@
 #!/bin/bash
-NAME=maps VERSION=0.2.0 REVISION=1
-SUMMARY="Maps, a map of the world"
-DESCRIPTION="A map of the world to move over and zoom into, which finds streets, \
-towns and places as you type and keeps your favorites. The map and its search \
-come over the internet, from OpenFreeMap and Photon."
+NAME=maps VERSION=0.3.0 REVISION=1
+SUMMARY="A map viewer"
+DESCRIPTION="Explore the world, search for places and addresses, and see a \
+place's details, with its opening hours where they are known."
 CATEGORIES="systemandutilities"
 LICENSE="MIT" COPYRIGHT="2026 Sente"
 HOMEPAGE="https://getsente.io"

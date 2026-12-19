@@ -1,4 +1,25 @@
 (tests
  (names test_tiles test_places)
+ (modules test_tiles test_places)
  (deps london.pbf)
  (libraries tiles places alcotest))
+
+; How the map looks, and the window, on a screen that is text: both on tiles
+; made here.
+
+(tests
+ (names test_style test_screens)
+ (modules test_style test_screens made_tile)
+ (libraries
+  guitype
+  guitype-web
+  guitype.haiku
+  maps_screens
+  places
+  style
+  tiles
+  eio
+  eio.mock
+  eio_main
+  mtime
+  alcotest))

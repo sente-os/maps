@@ -30,22 +30,22 @@
 (package
  (name maps)
  (allow_empty)
- (synopsis "A map of the world, for Haiku and air/OS")
+ (synopsis "A map viewer for Haiku")
  (depends
   (ocaml
    (>= 5.5))
   (guitype
    (and
-    (>= 0.6.0)
-    (< 0.7.0)))
+    (>= 0.7.0)
+    (< 0.8.0)))
   (guitype-web
    (and
-    (>= 0.6.0)
-    (< 0.7.0)))
+    (>= 0.7.0)
+    (< 0.8.0)))
   (ppx_guitype
    (and
-    (>= 0.6.0)
-    (< 0.7.0)))
+    (>= 0.7.0)
+    (< 0.8.0)))
   (eio
    (>= 1.5))
   (eio_main

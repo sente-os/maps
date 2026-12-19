@@ -1,12 +1,16 @@
 # Maps
 
-A map of the world for [Haiku](https://www.haiku-os.org) and [air/OS](https://airos.works).
-Type a place, and go there.
+**A map viewer for [Haiku](https://www.haiku-os.org).**
+
+Maps shows the whole world, from a continent to a street, drawn from
+OpenStreetMap's data. Search finds places and addresses as you type, and a
+place shows its address, and its opening hours where they are known. Each
+favourite you keep is a file, which Tracker and Spotty can find.
 
 [![ci](https://img.shields.io/github/actions/workflow/status/sente-os/maps/ci.yml?branch=main&label=ci)](https://github.com/sente-os/maps/actions/workflows/ci.yml)
 [![release](https://img.shields.io/github/v/release/sente-os/maps?label=release)](https://github.com/sente-os/maps/releases)
 [![licence](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
-![Haiku and air/OS](https://img.shields.io/badge/for-Haiku%20%C2%B7%20air%2FOS-f2cb5c)
+![For Haiku](https://img.shields.io/badge/for-Haiku-f2cb5c)
 
 <p align="center"><img src="https://raw.githubusercontent.com/sente-os/packages/main/registry/maps/screenshot-1.png" width="820" alt="Lisbon and the Tagus in Maps"></p>
 
@@ -15,6 +19,7 @@ Type a place, and go there.
 - **The whole world**: from a continent to a street.
 - **Search as you type**: places and addresses.
 - **A place's details**: its address, and its opening hours where they are known.
+- **Favourites**: each place you keep is a file, which Tracker lists and Spotty finds.
 
 <p align="center"><img src="https://raw.githubusercontent.com/sente-os/packages/main/registry/maps/screenshot-2.png" width="820" alt="A street typed in Maps, and the streets found"></p>
 
@@ -29,7 +34,7 @@ pkgman add-repo https://pkg.getsente.io/haiku/x86_64
 pkgman install maps
 ```
 
-On air/OS, 64-bit ARM:
+On [air/OS](https://airos.works), 64-bit ARM:
 
 ```sh
 pkgman add-repo https://pkg.getsente.io/airos/arm64

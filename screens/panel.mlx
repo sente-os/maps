@@ -1,5 +1,5 @@
 (* What floats over the map: a field to search in, and under it, in the same
-   frame, what was found or the place chosen, as Spotty's palette has it. *)
+   frame, what was found or the place chosen. *)
 
 open Guitype
 module R = Reactive
@@ -7,77 +7,46 @@ module Place = Places.Place
 
 type mode = Closed | Listing | Card of Place.t
 
-let width = 28.
+let margin = 1.
+let width = 36.
 let em = Drawing.font_size
-let gap () = Float.round (em () *. 0.6)
-let field_height () = Float.round (em () *. 2.8)
-let icon_width () = Float.round (em () *. 3.)
-let clear_width () = em () *. 2.4
+let muted : Drawing.color = Mixed (Document_text, Document, 0.4)
 
-(* Round what is in the frame, so that it stays inside its corners. *)
-let side = 5.
-let list_bottom = 7.
-let ems points : spacing = Ems (points /. em ())
-let frame_height points : Frame.length = Exactly (points /. em ())
-let nowhere : Canvas.pointer -> Drawing.point -> unit = fun _ _ -> ()
-let edge : Drawing.color = Mixed (Panel, Panel_text, 0.38)
+(* A pin as high as a part of the frame it is in the middle of. *)
+let pin ~part color =
+  Search_panel.Drawn
+    {
+      draw =
+        (fun { left; top; right; bottom } ->
+          let height = (bottom -. top) *. part in
+          Pin.draw ~height color
+            {
+              x = (left +. right) /. 2.;
+              y = ((top +. bottom) /. 2.) +. (height /. 2.);
+            });
+    }
 
-(* Presses on it are not the map's. *)
-let draw_frame ({ width; height; _ } : Drawing.size) =
-  let whole : Drawing.rect =
-    { left = 0.; top = 0.; right = width; bottom = height }
-  in
-  let line : Drawing.rect =
-    { left = 0.5; top = 0.5; right = width -. 0.5; bottom = height -. 0.5 }
-  in
-  [
-    Drawing.fill Panel (Drawing.rounded whole);
-    Drawing.stroke edge ~width:1. (Drawing.rounded line);
-  ]
+let star =
+  Search_panel.Drawn
+    {
+      draw =
+        (fun { left; top; right; bottom } ->
+          Pin.star
+            ~radius:((right -. left) *. 0.39)
+            { x = (left +. right) /. 2.; y = (top +. bottom) /. 2. });
+    }
 
-let draw_shape ~is_open ~has_text ({ width; height; _ } : Drawing.size) =
-  let em = em () in
-  let left = icon_width () and step = field_height () in
-  let right = width -. 1. and bottom = height -. 1. and top = 1. in
-  let at x y : Drawing.point = { x; y } in
-  let shape =
-    Drawing.polygon ~radius:(em *. 0.5)
-      (at left top :: at right top :: at right bottom
-      ::
-      (if is_open then [ at 1. bottom; at 1. step; at left step ]
-       else [ at left bottom ]))
+let item ~group ~is_favorite ~away (place : Place.t) =
+  let detail =
+    String.concat " \u{b7} "
+      (List.filter
+         (fun part -> not (String.equal part ""))
+         [ place.kind; place.where ])
   in
-  let clear =
-    let middle = at (right -. (em *. 1.2)) (step /. 2.) and arm = em *. 0.28 in
-    let line x y : Drawing.path =
-      [
-        Move_to (at (middle.x -. x) (middle.y -. y));
-        Line_to (at (middle.x +. x) (middle.y +. y));
-      ]
-    in
-    let color : Drawing.color = Mixed (Document_text, Document, 0.4) in
-    [
-      Drawing.stroke color ~width:1.6 (line arm arm);
-      Drawing.stroke color ~width:1.6 (line arm (-.arm));
-      Drawing.area
-        { left = right -. clear_width (); top; right; bottom = step }
-        ();
-    ]
-  in
-  List.concat
-    [
-      Pin.draw ~height:(em *. 2.3) Pin.red
-        (at ((left /. 2.) -. 1.) ((step /. 2.) +. (em *. 1.15)));
-      [ Drawing.fill Document shape ];
-      (if is_open then
-         [
-           Drawing.stroke Panel ~width:1.
-             [ Move_to (at left step); Line_to (at right step) ];
-         ]
-       else []);
-      [ Drawing.stroke edge ~width:1. shape ];
-      (if has_text then clear else []);
-    ]
+  Search_panel.item ~group
+    ~picture:
+      (if is_favorite then star else pin ~part:0.77 (Pin.color place.kind))
+    ~name:place.name ~detail ~note:away place
 
 module Osm = Places.Osm
 
@@ -135,7 +104,7 @@ let lines ~within (place : Place.t) (details : Osm.details option) =
     (List.concat
        [
          [
-           line ~color:Listing.muted
+           line ~color:muted
              (if String.equal place.kind "" then "Place" else place.kind);
            line (if String.equal d.address "" then place.where else d.address);
          ];
@@ -146,10 +115,10 @@ let lines ~within (place : Place.t) (details : Osm.details option) =
            line ~color:Link ~link:d.website shown_site;
            line ~color:Link ~link:("mailto:" ^ d.email) d.email;
          ];
-         List.map (line ~color:Listing.muted) (wrap ~within d.facts);
+         List.map (line ~color:muted) (wrap ~within d.facts);
          [
-           line ~color:Listing.muted d.description;
-           line ~color:Listing.muted (Place.coordinates place);
+           line ~color:muted d.description;
+           line ~color:muted (Place.coordinates place);
          ];
        ])
 
@@ -266,7 +235,7 @@ let done_sign ~em ({ x; y } : Drawing.point) =
   ]
 
 (* [later f] runs [f] a moment after. *)
-let copy ~place ~later =
+let copy ~place ~later ~on_copy =
   let copied, set_copied = R.create_signal ~equals:Int.equal 0 in
   icon
     ~sign:(fun ~em middle ->
@@ -277,7 +246,7 @@ let copy ~place ~later =
     ~on_click:(fun () ->
       Option.iter
         (fun (place : Place.t) ->
-          Clipboard.copy
+          on_copy
             (String.concat "\n"
                (List.filter
                   (fun line -> not (String.equal line ""))
@@ -286,14 +255,8 @@ let copy ~place ~later =
           later (fun () -> R.set set_copied (R.get copied - 1)))
         (place ()))
 
-let card ~place ~details ~on_link ~later ~is_favorite ~on_favorite =
-  let inside = ems side in
-  <Column
-    spacing=Small
-    margin_left=inside
-    margin_right=inside
-    margin_top=(Ems 0.7)
-    margin_bottom=(Ems 0.5)>
+let card ~place ~details ~on_link ~later ~is_favorite ~on_favorite ~on_copy =
+  <Column spacing=Small margin_top=(Ems 0.3)>
     <Row spacing=No_spacing margin_right=(Ems 0.3)>
       <Canvas
         width=8.
@@ -309,86 +272,44 @@ let card ~place ~details ~on_link ~later ~is_favorite ~on_favorite =
       />
       <Column spacing=No_spacing margin_top=(Ems 0.25)>
         <Row spacing=No_spacing>
-          (copy ~place ~later) (favorite ~is_favorite ~on_favorite)
+          (copy ~place ~later ~on_copy) (favorite ~is_favorite ~on_favorite)
         </Row>
         <Glue />
       </Column>
     </Row>
   </Column>
 
-(* [room] is how high the list may be, in points. *)
-let make ~mode ~room ~text ~on_text ~on_key ~on_press ~on_clear ~rows
-    ~is_selected ~on_open ~later ~details ~on_link ~is_favorite ~on_favorite =
-  let is_listing () =
-    match R.get mode with Listing -> true | Closed | Card _ -> false
-  in
+(* [room] is how high the list may be, in ems. *)
+let make ~mode ~room ~text ~on_text ~on_unfold ~on_clear ~items ~note ~on_open
+    ~later ~details ~on_link ~is_favorite ~on_favorite ~on_copy =
   let chosen () =
     match R.get mode with Card place -> Some place | Closed | Listing -> None
   in
-  let is_open () = is_listing () || Option.is_some (chosen ()) in
-  let field =
-    <Search_field
-      hint="Search places"
-      size=1.3
-      border=false
-      text=(R.get text)
-      on_change=on_text
-      on_key
-      on_press
-    />
+  let card () =
+    card ~place:chosen ~details ~on_link ~later ~is_favorite ~on_favorite
+      ~on_copy
   in
-  let list_height () =
-    frame_height
-      (Float.max 1. (Float.min (R.get room) (Listing.height (R.get rows))))
+  let content () =
+    match R.get mode with
+    | Closed -> Search_panel.Items []
+    | Listing -> Items (R.get items)
+    | Card _ -> Body card
   in
-  let inside = ems side and below = ems list_bottom in
-  let before = ems (icon_width () +. (em () *. 0.5)) in
-  let after = ems (clear_width ()) and round = ems 3. in
-  let field_row =
-    <Frame height=(frame_height (field_height ()))>
-      <Row
-        spacing=No_spacing
-        margin_left=before
-        margin_right=after
-        margin_top=round
-        margin_bottom=round>
-        field
-      </Row>
-    </Frame>
+  let is_listing () =
+    match R.get mode with Listing -> true | Closed | Card _ -> false
   in
-  let gap = ems (gap ()) in
-  let view =
-    <Backdrop draw=draw_frame on_pointer=nowhere>
-      <Column spacing=No_spacing margin=gap>
-        <Backdrop
-          draw=(draw_shape ~is_open:(is_open ())
-                  ~has_text:(not (String.equal (R.get text) "")))
-          on_press=on_clear
-          on_pointer=nowhere>
-          <Column spacing=No_spacing>
-            field_row
-            <Show when_=(is_listing ())>
-              (fun () ->
-                <Row
-                  margin_left=inside
-                  margin_right=inside
-                  margin_top=inside
-                  margin_bottom=below>
-                  <Frame height=(list_height ())>
-                    <Scroll fitted=true>
-                      (Listing.make ~rows ~is_selected ~on_open)
-                    </Scroll>
-                  </Frame>
-                </Row>)
-            </Show>
-            <Show when_=(Option.is_some (chosen ()))>
-              (fun () ->
-                card ~place:chosen ~details ~on_link ~later ~is_favorite
-                  ~on_favorite)
-            </Show>
-          </Column>
-        </Backdrop>
-      </Column>
-    </Backdrop>
-  in
-  (field, view)
+  <Search_panel
+    framed=true
+    width
+    picture=(pin ~part:0.86 Pin.red)
+    hint="Search places"
+    query=(R.get text)
+    on_query=on_text
+    content=(content ())
+    same=Place.same
+    note=(if is_listing () then R.get note else "")
+    list_height=(R.get room)
+    on_open
+    on_unfold
+    on_clear
+  />

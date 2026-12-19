@@ -1,5 +1,5 @@
-(* Maps: the world, drawn from OpenFreeMap's tiles, and places found in it
-   with Photon. The map fills the window, and the panel floats over it. *)
+(* The world, drawn from OpenFreeMap's tiles, and places found in it with
+   Photon. The map fills the window, and the panel floats over it. *)
 
 open Guitype
 module R = Reactive
@@ -8,7 +8,6 @@ module Place = Places.Place
 module Osm = Places.Osm
 module Photon = Places.Photon
 
-let signature = "application/x-vnd.sente-maps"
 let copyright = "https://openfreemap.org"
 
 (* Where it opens the first time: the world. *)
@@ -43,6 +42,16 @@ let a_moment = Mtime.Span.(1500 * ms)
 
 (* Fewer find most of the world. *)
 let shortest = 2
+
+type outside = {
+  download :
+    ?timeout:Mtime.Span.t ->
+    url:string ->
+    string ->
+    (Guitype_web.outcome, Guitype_web.error) result;
+  open_url : string -> (unit, Program.error) result;
+  copy : string -> unit;
+}
 
 type control = Zoom of float | Credit
 
@@ -142,11 +151,12 @@ let draw_map ~(camera : Camera.t) ~shown ~pinned ~is_offline
 
 (* A place so framed that it shows whole, beside the panel. *)
 let framing ~width ~beside (place : Place.t) : Camera.t =
+  (* A window hardly wider than the panel leaves none. *)
+  let room = Float.max 1. (width -. beside) in
   let zoom =
     match place.across with
     | Some (west, east) ->
-        Float.log2 ((width -. beside) *. 360. /. (512. *. (east -. west)))
-        -. 0.4
+        Float.log2 (room *. 360. /. (512. *. (east -. west))) -. 0.4
     | None -> 16.
   in
   let zoom = Float.max 2. (Float.min 16. zoom) in
@@ -156,8 +166,9 @@ let framing ~width ~beside (place : Place.t) : Camera.t =
   in
   Camera.pan camera ~x:(beside /. 2.) ~y:0.
 
-let maps ~sw ~web ~domains ~mono_clock ~language () =
-  let store = Store.make web in
+let make ~sw ~domains ~mono_clock ~outside:{ download; open_url; copy }
+    ~settings ~cache ~language () =
+  let store = Store.make ~download ~settings ~cache in
   let start = Option.value (Store.view store) ~default:world in
   let camera, set_camera = R.create_signal start in
   let atlas = Atlas.make ~sw ~domains ~mono_clock ~store ~language ~camera in
@@ -172,35 +183,30 @@ let maps ~sw ~web ~domains ~mono_clock ~language () =
   let recent, set_recent =
     R.create_signal ~equals:( == ) (Store.recent store)
   in
-  let picked, pick = R.create_signal ~equals:( == ) None in
   let size = ref (0., 0.) in
-  let room, set_room = R.create_signal 300. in
+  let room, set_room = R.create_signal 25. in
   let is_favorite place = List.exists (Place.same place) (R.get favorites) in
-  let rows =
+  let listed =
     R.create_memo (fun () ->
         let here = R.untrack (fun () -> R.get camera) in
-        let row place =
-          Listing.Found
-            {
-              place;
-              is_favorite = is_favorite place;
-              away =
-                Place.away ~latitude:(Camera.latitude here)
-                  ~longitude:(Camera.longitude here) place;
-            }
+        let item group place =
+          Panel.item ~group ~is_favorite:(is_favorite place)
+            ~away:
+              (Place.away ~latitude:(Camera.latitude here)
+                 ~longitude:(Camera.longitude here) place)
+            place
         in
         let group heading most places =
-          match List.filteri (fun i _ -> i < most) places with
-          | [] -> []
-          | places -> Listing.Heading heading :: List.map row places
+          List.map (item heading) (List.filteri (fun i _ -> i < most) places)
         in
         let others = List.filter (fun p -> not (is_favorite p)) in
         match String.trim (R.get text) with
         (* The name of a place chosen is not a search. *)
         | asked when String.equal asked "" || Option.is_some (R.get chosen) ->
-            group "Recent" 4 (others (R.get recent))
-            @ group "Favorites" Int.max_int (R.get favorites)
-        | asked -> (
+            ( group "Recent" 4 (others (R.get recent))
+              @ group "Favorites" Int.max_int (R.get favorites),
+              "" )
+        | asked ->
             let called = List.filter (Place.called asked) in
             let kept = called (R.get favorites) in
             let lately = others (called (R.get recent)) in
@@ -210,35 +216,11 @@ let maps ~sw ~web ~domains ~mono_clock ~language () =
                 (fun p -> not (List.exists (Place.same p) known))
                 (R.get found)
             in
-            group "Favorites" 4 kept @ group "Recent" 2 lately
-            @ (if List.is_empty known then List.map row news
-               else group "Places" Int.max_int news)
-            @ match R.get note with "" -> [] | note -> [ Listing.Note note ]))
-  in
-  (* The first, until the arrow keys choose one that is still there. It is a
-     row, not a place: two rows may be of one place, or look as if they were. *)
-  let selected =
-    R.create_memo ~equals:( == ) (fun () ->
-        let places = Listing.places (R.get rows) in
-        let row picked =
-          match List.find_opt (( == ) picked) places with
-          | Some row -> Some row
-          | None -> List.find_opt (Place.same picked) places
-        in
-        match Option.bind (R.get picked) row with
-        | Some row -> Some row
-        | None -> List.nth_opt places 0)
-  in
-  let is_selected place =
-    Option.fold (R.get selected) ~none:false ~some:(( == ) place)
-  in
-  let step by =
-    let places = Listing.places (R.get rows) in
-    let at = Option.value (List.find_index is_selected places) ~default:(-1) in
-    Option.iter
-      (fun place -> R.set pick (Some place))
-      (List.nth_opt places
-         (Int.max 0 (Int.min (List.length places - 1) (at + by))))
+            ( group "Favorites" 4 kept @ group "Recent" 2 lately
+              @ group
+                  (if List.is_empty known then "" else "Places")
+                  Int.max_int news,
+              R.get note ))
   in
   let is_listing () =
     match R.get mode with
@@ -252,8 +234,9 @@ let maps ~sw ~web ~domains ~mono_clock ~language () =
       | None -> Panel.Closed)
   in
   let unfold () =
-    R.set pick None;
-    if List.is_empty (R.get rows) then fold () else R.set set_mode Panel.Listing
+    match R.get listed with
+    | [], "" -> fold ()
+    | _ -> R.set set_mode Panel.Listing
   in
   let asked = ref 0 in
   let background f =
@@ -323,7 +306,7 @@ let maps ~sw ~web ~domains ~mono_clock ~language () =
     | Some _, (Some _ | None) | None, _ -> None
   in
   let open_link link =
-    match Program.open_url link with
+    match open_url link with
     | Ok () -> ()
     | Error e ->
         Source.L.warn (fun m ->
@@ -341,11 +324,20 @@ let maps ~sw ~web ~domains ~mono_clock ~language () =
     choose place;
     R.set set_recent (Store.remember store place);
     let width, _ = !size in
-    let beside = (Panel.width +. 2.) *. Drawing.font_size () in
+    let beside =
+      (Panel.width +. (3. *. Panel.margin)) *. Drawing.font_size ()
+    in
     R.set set_camera (framing ~width ~beside place);
     Atlas.redraw atlas;
     !focus_map ()
   in
+  (* A place is framed by the window's size, known once it is drawn. *)
+  let to_open = ref None in
+  App.on_open (fun paths ->
+      match List.find_map Store.opened paths with
+      | Some place when fst !size > 0. -> go place
+      | Some place -> to_open := Some place
+      | None -> ());
   let clear () =
     incr asked;
     R.batch (fun () ->
@@ -501,15 +493,6 @@ let maps ~sw ~web ~domains ~mono_clock ~language () =
     | Command _ ->
         ()
   in
-  let on_field_key (key : Key.t) =
-    match key with
-    | Down -> if is_listing () then step 1 else unfold ()
-    | Up -> if is_listing () then step (-1)
-    | Enter -> if is_listing () then Option.iter go (R.get selected)
-    | Left | Right | Page_up | Page_down | Home | End | Escape | Backspace
-    | Delete | Char _ | Command _ ->
-        ()
-  in
   let set_favorite on =
     Option.iter
       (fun place ->
@@ -523,7 +506,7 @@ let maps ~sw ~web ~domains ~mono_clock ~language () =
   let on_press = function
     | Zoom by -> zoom_middle by
     | Credit -> (
-        match Program.open_url copyright with
+        match open_url copyright with
         | Ok () -> ()
         | Error e ->
             Source.L.warn (fun m ->
@@ -538,7 +521,9 @@ let maps ~sw ~web ~domains ~mono_clock ~language () =
     fun ({ width; height; em; _ } as s : Drawing.size) ->
       size := (width, height);
       Atlas.resize atlas width height;
-      R.set set_room (Float.max (em *. 6.) (height -. (em *. 9.)));
+      R.set set_room (Float.max 6. ((height /. em) -. 9.));
+      Option.iter (fun place -> App.fork (fun () -> go place)) !to_open;
+      to_open := None;
       draw_map ~camera ~shown ~pinned ~is_offline s
   in
   let copy_location () =
@@ -557,31 +542,34 @@ let maps ~sw ~web ~domains ~mono_clock ~language () =
             osm = "";
           }
     in
-    Clipboard.copy (Place.coordinates place)
+    copy (Place.coordinates place)
   in
-  let field, panel =
-    Panel.make ~mode ~room ~text ~on_text ~on_key:on_field_key
-      ~on_press:(fun () -> if not (is_listing ()) then unfold ())
+  let panel =
+    Panel.make ~mode ~room ~text ~on_text ~on_unfold:unfold
       ~on_clear:(fun () ->
         clear ();
         !focus_field ();
         unfold ())
-      ~rows ~is_selected ~on_open:go
+      ~items:(Derived (fun () -> fst (R.get listed)))
+      ~note:(Derived (fun () -> snd (R.get listed)))
+      ~on_open:go
       ~later:(fun f ->
         background (fun () ->
             Eio.Time.Mono.sleep_span mono_clock a_moment;
             f ()))
       ~details:chosen_details ~on_link:open_link ~is_favorite:chosen_is_favorite
-      ~on_favorite:set_favorite
+      ~on_favorite:set_favorite ~on_copy:copy
   in
   let map =
     <Backdrop draw=(draw ()) on_press on_pointer on_key=on_map_key>
-      <Frame align=Left valign=Top width=(Exactly Panel.width)>
-        <Column margin_left=(Ems 1.) margin_top=(Ems 1.)>panel</Column>
+      <Frame align=Left valign=Top>
+        <Column margin_left=(Ems Panel.margin) margin_top=(Ems Panel.margin)>
+          panel
+        </Column>
       </Frame>
     </Backdrop>
   in
-  (focus_field := fun () -> View.focus field);
+  (focus_field := fun () -> View.focus panel);
   (focus_map := fun () -> View.focus map);
   let escape () =
     if is_listing () then fold () else clear ();
@@ -638,38 +626,3 @@ let maps ~sw ~web ~domains ~mono_clock ~language () =
     map
   </Window>;
   !focus_field ()
-
-(* Of the names of places, as the system's words are. *)
-let language () =
-  let of_ name =
-    match Sys.getenv_opt name with
-    | Some value when String.length value >= 2 ->
-        Some (String.lowercase_ascii (String.sub value 0 2))
-    | Some _ | None -> None
-  in
-  match List.find_map of_ [ "LC_MESSAGES"; "LANG" ] with
-  | Some language when not (String.equal language "c.") -> language
-  | Some _ | None -> "en"
-
-let () =
-  Log.setup ();
-  Eio_main.run @@ fun env ->
-  Eio.Switch.run @@ fun sw ->
-  let mono_clock = Eio.Stdenv.mono_clock env in
-  let about =
-    {
-      App.name = "Maps";
-      version = "0.2.0";
-      description =
-        "The world, from OpenStreetMap. A search is sent to photon.komoot.io.";
-      maker = "Sente";
-      since = 2026;
-    }
-  in
-  let web =
-    Guitype_web.create ~sw ~net:(Eio.Stdenv.net env) ~mono_clock ~about
-  in
-  App.main ~id:signature ~about
-    (maps ~sw ~web
-       ~domains:(Eio.Stdenv.domain_mgr env)
-       ~mono_clock ~language:(language ()))
