@@ -72,6 +72,7 @@ type t = {
   mutable lacking : Camera.address list; (* in the picture shown *)
   mutable size : float * float;
   mutable asked : int;
+  mutable retrying : bool; (* whether it waits to ask again *)
 }
 
 let shown t = t.shown
@@ -88,6 +89,17 @@ let resize t width height =
     redraw t)
 
 let path t = Store.tile_file t.store
+let retry = Mtime.Span.(15 * s)
+
+(* What the picture lacks is asked for again, once for all of it. *)
+let ask_again_later t =
+  if not t.retrying then (
+    t.retrying <- true;
+    Eio.Fiber.fork_daemon ~sw:t.sw (fun () ->
+        Eio.Time.Mono.sleep_span t.mono_clock retry;
+        t.retrying <- false;
+        if not (List.is_empty t.lacking) then redraw t;
+        `Stop_daemon))
 
 let fetch t address =
   if not (Addresses.mem t.fetching address) then
@@ -106,6 +118,7 @@ let fetch t address =
             in
             Addresses.remove t.fetching address;
             R.set t.set_offline (Result.is_error result);
+            if Result.is_error result then ask_again_later t;
             if
               Result.is_ok result
               && Addresses.length t.fetching = 0
@@ -192,8 +205,6 @@ let rec run t drawn =
       Store.keep_view t.store camera));
   run t asked
 
-let retry = Mtime.Span.(15 * s)
-
 let rec find_tiles t =
   t.address <- Store.tiles_address t.store;
   R.set t.set_offline (Option.is_none t.address);
@@ -225,6 +236,7 @@ let make ~sw ~domains ~mono_clock ~store ~language ~camera =
       lacking = [];
       size = (0., 0.);
       asked = 0;
+      retrying = false;
     }
   in
   Eio.Fiber.fork_daemon ~sw (fun () ->

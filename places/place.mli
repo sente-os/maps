@@ -23,3 +23,9 @@ val to_text : t -> string
 
 val of_text : string -> t option
 (** [to_text] undone. *)
+
+val to_attributes : t -> (string * string) list
+(** What a file of the place says of it, each by its attribute's name. *)
+
+val of_attributes : (string -> string option) -> t option
+(** [to_attributes] undone, from the attribute of each name. *)

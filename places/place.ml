@@ -65,3 +65,41 @@ let of_text text =
           Some { name; kind; where; latitude; longitude; across; osm }
       | _ -> None)
   | _ -> None
+
+let to_attributes { name; kind; where; latitude; longitude; across; osm } =
+  [
+    ("Place:Name", name);
+    ("Place:Where", where);
+    ("Place:Kind", kind);
+    ("Place:Position", Printf.sprintf "%f %f" latitude longitude);
+    ( "Place:Across",
+      Option.fold across ~none:"" ~some:(fun (west, east) ->
+          Printf.sprintf "%f %f" west east) );
+    ("Place:Element", osm);
+  ]
+
+let of_attributes attribute =
+  let text name = Option.value (attribute name) ~default:"" in
+  let pair name =
+    match
+      List.map Float.of_string_opt (String.split_on_char ' ' (text name))
+    with
+    | [ Some a; Some b ] -> Some (a, b)
+    | _ -> None
+  in
+  match (text "Place:Name", pair "Place:Position") with
+  | "", _ | _, None -> None
+  | name, Some (latitude, longitude) ->
+      Some
+        {
+          name;
+          kind = text "Place:Kind";
+          where = text "Place:Where";
+          latitude;
+          longitude;
+          across =
+            (match pair "Place:Across" with
+            | Some (west, east) when east > west -> Some (west, east)
+            | Some _ | None -> None);
+          osm = text "Place:Element";
+        }

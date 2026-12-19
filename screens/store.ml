@@ -1,7 +1,7 @@
 (* What Maps keeps between its runs: the place it was left at, the places
    looked up and the favorites, in its settings, and tiles, in its cache. *)
 
-module Files = Guitype.Files
+module Haiku = Guitype_haiku
 module Camera = Tiles.Camera
 module Place = Places.Place
 
@@ -9,7 +9,11 @@ module Place = Places.Place
 type planet = { tiles : string list } [@@deriving wiretype]
 
 type t = {
-  web : Guitype_web.t;
+  download :
+    ?timeout:Mtime.Span.t ->
+    url:string ->
+    string ->
+    (Guitype_web.outcome, Guitype_web.error) result;
   settings : string;
   favorites : string;
   cache : string;
@@ -20,12 +24,12 @@ let folder path =
   (match Sys.mkdir path 0o755 with () -> () | exception Sys_error _ -> ());
   path
 
-let make web =
+let make ~download ~settings ~cache =
   let within parent name = folder (Filename.concat parent name) in
-  let settings = within (Files.folder Settings) "Maps" in
-  let cache = within (Files.folder Cache) "Maps" in
+  let settings = within settings "Maps" in
+  let cache = within cache "Maps" in
   {
-    web;
+    download;
     settings;
     favorites = within settings "Favorites";
     cache;
@@ -37,17 +41,19 @@ let read path =
   | text -> Some text
   | exception Sys_error _ -> None
 
+let remove path =
+  match Sys.remove path with () -> () | exception Sys_error _ -> ()
+
 let write path text =
   match
     Out_channel.with_open_bin path (fun file ->
-        Out_channel.output_string file text)
+        Out_channel.output_string file text;
+        Out_channel.flush file)
   with
   | () -> ()
   | exception Sys_error why ->
+      remove path;
       Source.L.warn (fun m -> m "a file was not written: %s" why)
-
-let remove path =
-  match Sys.remove path with () -> () | exception Sys_error _ -> ()
 
 let files folder =
   match Sys.readdir folder with
@@ -98,12 +104,60 @@ let remember t place =
   write (recent_file t) (String.concat "" (List.map Place.to_text places));
   places
 
+(* A favorite is an empty file, what it says of its place its attributes, so
+   that any query finds it and Tracker opens it in Maps. *)
+let place_type = "application/x-vnd.sente-place"
+
+let install ~app =
+  let column ?(indexed = false) ?(shown = true) name label width :
+      Haiku.File_type.attribute =
+    { name; label; kind = String; shown; width; indexed }
+  in
+  Haiku.File_type.install place_type ~description:"Place"
+    ~long_description:"A place on the map" ~app
+    ~attributes:
+      [
+        column "Place:Where" "Where" 25. ~indexed:true;
+        column "Place:Kind" "Kind" 10.;
+        column "Place:Position" "Position" 15. ~indexed:true;
+        column "Place:Name" "Name" 15. ~shown:false;
+      ]
+    ()
+
+let opened path =
+  Place.of_attributes (fun name ->
+      match Haiku.Attribute.read ~name path with
+      | Some (String text) -> Some text
+      | Some (Int32 _ | Int64 _ | Time _) | None -> None)
+
+let describe path place =
+  List.fold_left
+    (fun made (name, text) ->
+      Result.bind made (fun () ->
+          Haiku.Attribute.write ~name path (String text)))
+    (Haiku.File_type.set ~type_:place_type path)
+    (Place.to_attributes place)
+
+(* A favorite was kept as text in its file: emptied once its attributes are
+   all written. *)
+let take_in path =
+  match Option.bind (read path) Place.of_text with
+  | None -> None
+  | Some place ->
+      (match describe path place with
+      | Ok () -> write path ""
+      | Error why ->
+          Source.L.warn (fun m ->
+              m "a favorite stays as it was: %s" (Haiku.error_to_string why)));
+      Some place
+
 let kept_favorites t =
   List.filter_map
     (fun path ->
-      Option.map
-        (fun place -> (path, place))
-        (Option.bind (read path) Place.of_text))
+      let place =
+        match opened path with Some place -> Some place | None -> take_in path
+      in
+      Option.map (fun place -> (path, place)) place)
     (files t.favorites)
 
 let favorites t =
@@ -129,7 +183,14 @@ let add_favorite t (place : Place.t) =
     if Sys.file_exists path then free (i + 1) else path
   in
   forget_favorite t place;
-  write (free 1) (Place.to_text place)
+  let path = free 1 in
+  write path "";
+  match describe path place with
+  | Ok () -> ()
+  | Error why ->
+      Source.L.warn (fun m ->
+          m "a favorite was not kept: %s" (Haiku.error_to_string why));
+      remove path
 
 (* Tiles. *)
 
@@ -137,7 +198,7 @@ let tile_file t ({ z; column; row } : Camera.address) =
   Filename.concat t.tiles (Printf.sprintf "%d-%d-%d.pbf" z column row)
 
 let fetch t ~url path =
-  match Guitype_web.download t.web ~url path with
+  match t.download ~url path with
   | Ok Fetched -> Ok ()
   | Ok Not_found ->
       write path "";
@@ -206,8 +267,6 @@ let ask t url =
   Fun.protect
     ~finally:(fun () -> remove path)
     (fun () ->
-      match
-        Guitype_web.download t.web ~timeout:Mtime.Span.(10 * s) ~url path
-      with
+      match t.download ~timeout:Mtime.Span.(10 * s) ~url path with
       | Ok Fetched -> read path
       | Ok Not_found | Error (`Download _) -> None)

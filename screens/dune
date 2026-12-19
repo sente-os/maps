@@ -1,0 +1,16 @@
+(library
+ (name maps_screens)
+ (libraries
+  guitype
+  guitype-web
+  guitype.haiku
+  tiles
+  style
+  places
+  eio
+  logs
+  mtime
+  unix
+  wiretype)
+ (preprocess
+  (pps ppx_guitype ppx_wiretype)))

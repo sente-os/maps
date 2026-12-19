@@ -1,16 +1,3 @@
 (executable
  (name maps)
- (libraries
-  guitype
-  guitype-web
-  tiles
-  style
-  places
-  eio
-  eio_main
-  logs
-  mtime
-  unix
-  wiretype)
- (preprocess
-  (pps ppx_guitype ppx_wiretype)))
+ (libraries guitype guitype-web guitype.haiku maps_screens eio eio_main logs))

@@ -26,6 +26,17 @@ let keeps () =
           (Option.is_some p.across)
     | None -> Alcotest.fail "not read"
   in
+  let back place =
+    back place;
+    let attributes = Place.to_attributes place in
+    Alcotest.(check bool)
+      "by attributes" true
+      (Option.equal ( = ) (Some place)
+         (Place.of_attributes (fun name -> List.assoc_opt name attributes)))
+  in
+  Alcotest.(check bool)
+    "no place" true
+    (Option.is_none (Place.of_attributes (fun _ -> None)));
   back bridge;
   back { bridge with across = None; where = ""; osm = "" };
   (* As Maps kept it before it knew elements. *)
