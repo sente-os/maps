@@ -167,7 +167,7 @@ let framing ~width ~beside (place : Place.t) : Camera.t =
   Camera.pan camera ~x:(beside /. 2.) ~y:0.
 
 let make ~sw ~domains ~mono_clock ~outside:{ download; open_url; copy }
-    ~settings ~cache ~language () =
+    ~settings ~cache ~icon ~language () =
   let store = Store.make ~download ~settings ~cache in
   let start = Option.value (Store.view store) ~default:world in
   let camera, set_camera = R.create_signal start in
@@ -545,7 +545,7 @@ let make ~sw ~domains ~mono_clock ~outside:{ download; open_url; copy }
     copy (Place.coordinates place)
   in
   let panel =
-    Panel.make ~mode ~room ~text ~on_text ~on_unfold:unfold
+    Panel.make ~icon ~mode ~room ~text ~on_text ~on_unfold:unfold
       ~on_clear:(fun () ->
         clear ();
         !focus_field ();

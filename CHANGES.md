@@ -1,5 +1,19 @@
 # Changes
 
+## 0.3.1 (2026-12-21)
+
+The search is in line with what it finds, and Maps answers as it starts.
+
+### Fixed
+
+- The search is narrower and has Maps' icon beside it, where a pin was; its
+  text, what it finds and a place's card are in line, and nothing of it moves
+  as the list opens.
+- Maps answers at once as it starts, however many tiles it has kept.
+- Text stands in the middle of its buttons and fields, whatever its font.
+- Maps says so and stops when the system names no folder for its settings, and
+  no longer goes on without one.
+
 ## 0.3.0 (2026-12-19)
 
 Favorites are files, which Tracker lists and Spotty finds.

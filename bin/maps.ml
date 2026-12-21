@@ -26,6 +26,13 @@ let install_file_type () =
           m "favorites have no file type: %s"
             (Guitype_haiku.error_to_string why))
 
+let system_folder which =
+  match Files.folder which with
+  | Ok path -> path
+  | Error e ->
+      prerr_endline (Files.error_to_string e);
+      exit 1
+
 let () =
   Log.setup ();
   Eio_main.run @@ fun env ->
@@ -58,5 +65,6 @@ let () =
             open_url = Program.open_url;
             copy = Clipboard.copy;
           }
-        ~settings:(Files.folder Settings) ~cache:(Files.folder Cache) ~language
-        ())
+        ~settings:(system_folder Settings) ~cache:(system_folder Cache)
+        ~icon:(Unix.realpath Sys.executable_name)
+        ~language ())

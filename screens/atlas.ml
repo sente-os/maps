@@ -239,9 +239,11 @@ let make ~sw ~domains ~mono_clock ~store ~language ~camera =
       retrying = false;
     }
   in
+  (* On another domain, as there may be thousands of tiles to look at; and
+     before any is drawn, as it takes the oldest away. *)
   Eio.Fiber.fork_daemon ~sw (fun () ->
-      Store.prune store;
+      Eio.Domain_manager.run domains (fun () -> Store.prune store);
+      Eio.Fiber.fork_daemon ~sw (fun () -> run t 0);
       find_tiles t;
       `Stop_daemon);
-  Eio.Fiber.fork_daemon ~sw (fun () -> run t 0);
   t

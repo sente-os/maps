@@ -1,3 +1,11 @@
 (executable
  (name maps)
- (libraries guitype guitype-web guitype.haiku maps_screens eio eio_main logs))
+ (libraries
+  guitype
+  guitype-web
+  guitype.haiku
+  maps_screens
+  eio
+  eio_main
+  logs
+  unix))
