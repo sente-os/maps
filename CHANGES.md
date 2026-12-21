@@ -1,5 +1,15 @@
 # Changes
 
+## 0.3.2 (2026-12-21)
+
+A place opened while Maps runs brings it to the front.
+
+### Fixed
+
+- Maps comes to the front when a place is opened in it while it runs: it stayed
+  behind the program it was opened from.
+- About shows the version that is installed: it showed the one before.
+
 ## 0.3.1 (2026-12-21)
 
 The search is in line with what it finds, and Maps answers as it starts.
