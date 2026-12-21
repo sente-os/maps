@@ -8,17 +8,21 @@ module Place = Places.Place
 type mode = Closed | Listing | Card of Place.t
 
 let margin = 1.
-let width = 36.
+let width = 32.
 let em = Drawing.font_size
-let muted : Drawing.color = Mixed (Document_text, Document, 0.4)
+let style = Search_panel.normal
+let selected_end = Search_panel.Nothing
 
-(* A pin as high as a part of the frame it is in the middle of. *)
-let pin ~part color =
+(* The icon looks centred beside the field only a little nearer it. *)
+let towards_field = 2.
+let muted = Drawing.muted ~on:Document Document_text
+
+let pin color =
   Search_panel.Drawn
     {
       draw =
         (fun { left; top; right; bottom } ->
-          let height = (bottom -. top) *. part in
+          let height = (bottom -. top) *. 0.9 in
           Pin.draw ~height color
             {
               x = (left +. right) /. 2.;
@@ -44,8 +48,7 @@ let item ~group ~is_favorite ~away (place : Place.t) =
          [ place.kind; place.where ])
   in
   Search_panel.item ~group
-    ~picture:
-      (if is_favorite then star else pin ~part:0.77 (Pin.color place.kind))
+    ~picture:(if is_favorite then star else pin (Pin.color place.kind))
     ~name:place.name ~detail ~note:away place
 
 module Osm = Places.Osm
@@ -122,20 +125,27 @@ let lines ~within (place : Place.t) (details : Osm.details option) =
          ];
        ])
 
-let first_line = 3.1
+(* Down the card, in ems: as much above the name and under the last line as
+   there is beside them. *)
+let side em = Search_panel.picture_left ~style em
+let name_size = 1.35
+let capitals em = (Drawing.font_height ~size:em ()).capitals /. em
+let name_line em = (side em /. em) +. (name_size *. capitals em /. 2.)
+let first_line em = name_line em +. 1.9
 let step = 1.6
 
 let draw_place place details ({ width; _ } : Drawing.size) =
   let em = em () in
-  let at y : Drawing.point = { x = em; y } in
-  let within = width -. (2. *. em) in
-  Drawing.text ~bold:true ~within Document_text ~size:(em *. 1.35)
-    (at (em *. 1.3))
+  let side = side em in
+  let at y : Drawing.point = { x = side; y } in
+  let within = width -. (2. *. side) in
+  Drawing.text ~bold:true ~within Document_text ~size:(em *. name_size)
+    (at (em *. name_line em))
     place.Place.name
   :: List.concat
        (List.mapi
           (fun i { text; color; link } ->
-            let y = em *. (first_line +. (step *. Float.of_int i)) in
+            let y = em *. (first_line em +. (step *. Float.of_int i)) in
             Drawing.text ~within color ~size:em (at y) text
             ::
             (match link with
@@ -143,9 +153,9 @@ let draw_place place details ({ width; _ } : Drawing.size) =
                 [
                   Drawing.area
                     {
-                      left = em;
+                      left = side;
                       top = y -. (em *. 0.9);
-                      right = em +. Drawing.text_width ~size:em text;
+                      right = side +. Drawing.text_width ~size:em text;
                       bottom = y +. (em *. 0.4);
                     }
                     link;
@@ -153,54 +163,29 @@ let draw_place place details ({ width; _ } : Drawing.size) =
             | None -> []))
           (lines ~within place details))
 
-let card_height ~within place details =
-  first_line
+let card_height ~em ~within place details =
+  first_line em
   +. (step *. Float.of_int (List.length (lines ~within place details) - 1))
-  +. 1.
+  +. (capitals em /. 2.)
+  +. (side em /. em)
 
-(* A sign beside the name that does something when pressed and let go over
-   it, as Bento's cards have one. *)
-let icon ~sign ~tip ~on_click =
-  R.untrack @@ fun () ->
-  let hovered, set_hovered = R.create_signal ~equals:Bool.equal false in
-  let pressed = ref false in
-  let draw ({ width; height; em; _ } : Drawing.size) =
-    let middle : Drawing.point = { x = width /. 2.; y = height /. 2. } in
-    (if R.get hovered then
-       [
-         Drawing.fill
-           (Faded (Document_text, 0.1))
-           (Drawing.circle middle ~radius:(Float.min width height /. 2.));
-       ]
-     else [])
-    @ sign ~em middle
-    @ [
-        Drawing.area { left = 0.; top = 0.; right = width; bottom = height } ();
-      ]
-  in
-  Canvas.make ~width:(Const 2.)
-    ~height:(Const (fun _ -> 2.))
-    ~grows:(Const Fixed)
-    ~draw:(Derived (fun () -> draw))
-    ~on_press:(fun () ->
-      R.set set_hovered true;
-      pressed := true)
-    ~on_hover:(fun over -> R.set set_hovered (Option.is_some over))
-    ~on_release:(fun () ->
-      let act = !pressed && R.get hovered in
-      pressed := false;
-      if act then on_click ())
-    ~tip:(fun () -> tip ())
-    ()
+let sign_size = 2.
 
 (* Full while the place is a favorite. *)
 let favorite ~is_favorite ~on_favorite =
-  icon
-    ~sign:(fun ~em middle ->
-      Pin.star ~filled:(is_favorite ()) ~radius:(em *. 0.7) middle)
-    ~tip:(fun () ->
-      if is_favorite () then "Remove from favorites" else "Add to favorites")
-    ~on_click:(fun () -> on_favorite (not (is_favorite ())))
+  let sign ~hovered:_ ({ width; height; em; _ } : Drawing.size) =
+    Pin.star ~filled:(is_favorite ()) ~radius:(em *. 0.7)
+      { x = width /. 2.; y = height /. 2. }
+  in
+  let tip () =
+    if is_favorite () then "Remove from favorites" else "Add to favorites"
+  in
+  <Icon_button
+    sign
+    tip=(tip ())
+    size=sign_size
+    on_click=(fun () -> on_favorite (not (is_favorite ())))
+  />
 
 (* Two sheets, one over the other, as copying is drawn. *)
 let copy_sign ~em ({ x; y } : Drawing.point) =
@@ -237,40 +222,47 @@ let done_sign ~em ({ x; y } : Drawing.point) =
 (* [later f] runs [f] a moment after. *)
 let copy ~place ~later ~on_copy =
   let copied, set_copied = R.create_signal ~equals:Int.equal 0 in
-  icon
-    ~sign:(fun ~em middle ->
-      if R.get copied > 0 then done_sign ~em middle else copy_sign ~em middle)
-    ~tip:(fun () ->
-      if R.get copied > 0 then "Copied"
-      else "Copy name, address and coordinates")
-    ~on_click:(fun () ->
-      Option.iter
-        (fun (place : Place.t) ->
-          on_copy
-            (String.concat "\n"
-               (List.filter
-                  (fun line -> not (String.equal line ""))
-                  [ place.name; place.where; Place.coordinates place ]));
-          R.set set_copied (R.get copied + 1);
-          later (fun () -> R.set set_copied (R.get copied - 1)))
-        (place ()))
+  let sign ~hovered:_ ({ width; height; em; _ } : Drawing.size) =
+    let middle : Drawing.point = { x = width /. 2.; y = height /. 2. } in
+    if R.get copied > 0 then done_sign ~em middle else copy_sign ~em middle
+  in
+  let tip () =
+    if R.get copied > 0 then "Copied" else "Copy name, address and coordinates"
+  in
+  let on_click () =
+    Option.iter
+      (fun (place : Place.t) ->
+        on_copy
+          (String.concat "\n"
+             (List.filter
+                (fun line -> not (String.equal line ""))
+                [ place.name; place.where; Place.coordinates place ]));
+        R.set set_copied (R.get copied + 1);
+        later (fun () -> R.set set_copied (R.get copied - 1)))
+      (place ())
+  in
+  <Icon_button sign tip=(tip ()) size=sign_size on_click />
 
 let card ~place ~details ~on_link ~later ~is_favorite ~on_favorite ~on_copy =
-  <Column spacing=Small margin_top=(Ems 0.3)>
-    <Row spacing=No_spacing margin_right=(Ems 0.3)>
+  let em = em () in
+  let star_ends = 0.3 in
+  let after : spacing = Ems ((side em /. em) -. star_ends) in
+  let above : spacing = Ems (name_line em -. 1.) in
+  <Column spacing=Small>
+    <Row spacing=No_spacing margin_right=after>
       <Canvas
         width=8.
         height=(fun ({ width; em; _ } : Drawing.size) ->
                  Option.fold (place ()) ~none:0. ~some:(fun place ->
-                     card_height
-                       ~within:(width -. (2. *. em))
+                     card_height ~em
+                       ~within:(width -. (2. *. side em))
                        place (details ())))
         draw=(fun size ->
                Option.fold (place ()) ~none:[] ~some:(fun place ->
                    draw_place place (details ()) size))
         on_press=on_link
       />
-      <Column spacing=No_spacing margin_top=(Ems 0.25)>
+      <Column spacing=No_spacing margin_top=above>
         <Row spacing=No_spacing>
           (copy ~place ~later ~on_copy) (favorite ~is_favorite ~on_favorite)
         </Row>
@@ -279,9 +271,9 @@ let card ~place ~details ~on_link ~later ~is_favorite ~on_favorite ~on_copy =
     </Row>
   </Column>
 
-(* [room] is how high the list may be, in ems. *)
-let make ~mode ~room ~text ~on_text ~on_unfold ~on_clear ~items ~note ~on_open
-    ~later ~details ~on_link ~is_favorite ~on_favorite ~on_copy =
+(* [icon] is the file whose icon the search shows; [room] is how high the list may be, in ems. *)
+let make ~icon ~mode ~room ~text ~on_text ~on_unfold ~on_clear ~items ~note
+    ~on_open ~later ~details ~on_link ~is_favorite ~on_favorite ~on_copy =
   let chosen () =
     match R.get mode with Card place -> Some place | Closed | Listing -> None
   in
@@ -300,8 +292,22 @@ let make ~mode ~room ~text ~on_text ~on_unfold ~on_clear ~items ~note ~on_open
   in
   <Search_panel
     framed=true
+    style
+    selected_end
     width
-    picture=(pin ~part:0.86 Pin.red)
+    picture=(Search_panel.Drawn
+               {
+                 draw =
+                   (fun (r : Drawing.rect) ->
+                     [
+                       Drawing.icon (File icon)
+                         {
+                           r with
+                           left = r.left +. towards_field;
+                           right = r.right +. towards_field;
+                         };
+                     ]);
+               })
     hint="Search places"
     query=(R.get text)
     on_query=on_text

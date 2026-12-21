@@ -72,7 +72,8 @@ let run ?(web = fun _ -> Unreachable) folder f =
   Headless.run
     (Viewer.make ~sw
        ~domains:(Eio_mock.Domain_manager.create ())
-       ~mono_clock:clock ~outside ~settings:folder ~cache:folder ~language:"en")
+       ~mono_clock:clock ~outside ~settings:folder ~cache:folder ~icon:"Maps"
+       ~language:"en")
     (fun screen ->
       let pass ms =
         for _ = 1 to (ms + frame - 1) / frame do
@@ -245,7 +246,7 @@ let chooses =
       let ({ Tiles.Camera.zoom; _ } as left) = left_at t in
       near "close by" 16. zoom;
       near "latitude" 51.5081 (Tiles.Camera.latitude left);
-      near "longitude, beside the panel" (-0.07819)
+      near "longitude, beside the panel" (-0.07798)
         (Tiles.Camera.longitude left);
       press t "Find a place";
       shows t "Recent";

@@ -20,11 +20,13 @@ val make :
   outside:outside ->
   settings:string ->
   cache:string ->
+  icon:string ->
   language:string ->
   unit ->
   unit
 (** Opens the window. The place it was left at, the places looked up and the
     favorites go in a folder of Maps' in [settings], and the tiles in one in
-    [cache]. Places are named in [language], ISO 639's, where the map has it.
+    [cache]. [icon] is the file whose icon the search shows, Maps' own. Places
+    are named in [language], ISO 639's, where the map has it.
 
     @raise Invalid_argument outside {!Guitype.App.run}. *)

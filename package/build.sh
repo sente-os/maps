@@ -1,5 +1,5 @@
 #!/bin/bash
-NAME=maps VERSION=0.3.0 REVISION=1
+NAME=maps VERSION=0.3.1 REVISION=1
 SUMMARY="A map viewer"
 DESCRIPTION="Explore the world, search for places and addresses, and see a \
 place's details, with its opening hours where they are known."
