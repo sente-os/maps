@@ -41,7 +41,7 @@ let () =
   let about =
     {
       App.name = "Maps";
-      version = "0.3.0";
+      version = Version.number;
       description =
         "The world, from OpenStreetMap. A search is sent to photon.komoot.io.";
       maker = "Sente";
