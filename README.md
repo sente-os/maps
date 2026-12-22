@@ -2,10 +2,10 @@
 
 **A map viewer for [Haiku](https://www.haiku-os.org).**
 
-Maps shows the whole world, from a continent to a street, drawn from
-OpenStreetMap's data. Search finds places and addresses as you type, and a
-place shows its address, and its opening hours where they are known. Each
-favourite you keep is a file, which Tracker and Spotty can find.
+Maps brings [OpenStreetMap](https://www.openstreetmap.org) to your desktop: the
+map of the whole world, made by the people who live in it. Look up a café, and
+see when it opens, whether it has Wi-Fi and whether a wheelchair can get in,
+where these are known. Keep the places you like, and Spotty finds them again.
 
 [![ci](https://img.shields.io/github/actions/workflow/status/sente-os/maps/ci.yml?branch=main&label=ci)](https://github.com/sente-os/maps/actions/workflows/ci.yml)
 [![release](https://img.shields.io/github/v/release/sente-os/maps?label=release)](https://github.com/sente-os/maps/releases)
@@ -16,10 +16,10 @@ favourite you keep is a file, which Tracker and Spotty can find.
 
 ## Features
 
-- **The whole world**: from a continent to a street.
-- **Search as you type**: places and addresses.
-- **A place's details**: its address, and its opening hours where they are known.
-- **Favourites**: each place you keep is a file, which Tracker lists and Spotty finds.
+- **There without internet**: the parts of the map you looked at lately open again offline.
+- **Ready to pass on**: copy a place's name, address and coordinates at one press, and send them to a friend.
+
+Maps shows where a place is, and gives no directions to it.
 
 <p align="center"><img src="https://raw.githubusercontent.com/sente-os/packages/main/registry/maps/screenshot-2.png" width="820" alt="Tower of London typed in Maps, and the places found"></p>
 
