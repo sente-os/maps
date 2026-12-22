@@ -12,7 +12,7 @@ favourite you keep is a file, which Tracker and Spotty can find.
 [![licence](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
 ![For Haiku](https://img.shields.io/badge/for-Haiku-f2cb5c)
 
-<p align="center"><img src="https://raw.githubusercontent.com/sente-os/packages/main/registry/maps/screenshot-1.png" width="820" alt="Lisbon and the Tagus in Maps"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/sente-os/packages/main/registry/maps/screenshot-1.png" width="820" alt="London and the Thames in Maps"></p>
 
 ## Features
 
@@ -21,9 +21,9 @@ favourite you keep is a file, which Tracker and Spotty can find.
 - **A place's details**: its address, and its opening hours where they are known.
 - **Favourites**: each place you keep is a file, which Tracker lists and Spotty finds.
 
-<p align="center"><img src="https://raw.githubusercontent.com/sente-os/packages/main/registry/maps/screenshot-2.png" width="820" alt="A street typed in Maps, and the streets found"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/sente-os/packages/main/registry/maps/screenshot-2.png" width="820" alt="Tower of London typed in Maps, and the places found"></p>
 
-<p align="center"><img src="https://raw.githubusercontent.com/sente-os/packages/main/registry/maps/screenshot-3.png" width="820" alt="The Torre de Belém in Maps, with its address and hours"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/sente-os/packages/main/registry/maps/screenshot-3.png" width="820" alt="The Tower of London in Maps, with its address and website"></p>
 
 ## Install
 
