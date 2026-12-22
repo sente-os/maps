@@ -3,9 +3,8 @@ NAME=maps VERSION=0.3.2 REVISION=1
 SUMMARY="A map viewer"
 DESCRIPTION="Explore the world, search for places and addresses, and see a \
 place's details, with its opening hours where they are known."
-CATEGORIES="systemandutilities"
 LICENSE="MIT" COPYRIGHT="2026 Sente"
-HOMEPAGE="https://getsente.io"
+HOMEPAGE="https://github.com/sente-os/maps https://getsente.io"
 . "$(dirname "$0")/../lib.sh"
 
 # Run from sente-os/packages, which has lib.sh: this folder is its
