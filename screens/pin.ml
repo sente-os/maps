@@ -71,20 +71,10 @@ let draw ~height color (tip : Drawing.point) =
   ]
 
 (* Hollow, it is a place that could be one. *)
-let star ?(filled = true) ~radius (middle : Drawing.point) =
-  let corner i : Drawing.point =
-    let angle = (Float.of_int i *. Float.pi /. 5.) -. (Float.pi /. 2.) in
-    let out = if i land 1 = 0 then radius else radius *. 0.45 in
-    {
-      x = middle.x +. (Float.cos angle *. out);
-      y = middle.y +. (Float.sin angle *. out);
-    }
+let star ?(filled = true) ~radius ({ x; y } : Drawing.point) =
+  let half = radius *. 1.15 in
+  let frame : Drawing.rect =
+    { left = x -. half; top = y -. half; right = x +. half; bottom = y +. half }
   in
-  let shape = Drawing.polygon (List.init 10 corner) in
-  if filled then
-    [
-      Drawing.fill (rgb 240 180 30) shape;
-      Drawing.stroke (rgb 170 115 10) ~width:1. shape;
-    ]
-  else
-    [ Drawing.stroke (Faded (Document_text, 0.45)) ~width:(radius /. 7.) shape ]
+  if filled then [ Guitype.Sign.draw Star_full (rgb 240 180 30) frame ]
+  else [ Guitype.Sign.draw Star (Faded (Document_text, 0.45)) frame ]
