@@ -1,13 +1,20 @@
 # Changes
 
-## 0.3.3 (2026-12-22)
+## 0.3.4 (2026-12-23)
 
-Its package links to its source.
+The star of a favorite is drawn as in the other apps.
 
 ### Changed
 
-- The package names its repository on GitHub as its homepage first, which
-  HaikuDepot links to, and getsente.io second.
+- The star of a favorite is drawn as in the other apps.
+
+## 0.3.3 (2026-12-22)
+
+Its link in HaikuDepot opens its source on GitHub.
+
+### Changed
+
+- Maps' link in HaikuDepot opens its page on GitHub, where its source is.
 
 ## 0.3.2 (2026-12-21)
 
@@ -35,7 +42,7 @@ The search is in line with what it finds, and Maps answers as it starts.
 
 ## 0.3.0 (2026-12-19)
 
-Favorites are files, which Tracker lists and Spotty finds.
+Tracker lists your favorites, and Spotty finds them.
 
 ### New
 
