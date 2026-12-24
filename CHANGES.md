@@ -1,12 +1,14 @@
 # Changes
 
-## 0.3.4 (2026-12-23)
+## 0.3.4 (2026-12-24)
 
-The star of a favorite is drawn as in the other apps.
+The star of a favourite is drawn as in the other apps.
 
 ### Changed
 
-- The star of a favorite is drawn as in the other apps.
+- The star of a favourite is drawn as in the other apps.
+- Its description in Bento and HaikuDepot is the one on its page at
+  getsente.io.
 
 ## 0.3.3 (2026-12-22)
 
@@ -42,11 +44,11 @@ The search is in line with what it finds, and Maps answers as it starts.
 
 ## 0.3.0 (2026-12-19)
 
-Tracker lists your favorites, and Spotty finds them.
+Tracker lists your favourites, and Spotty finds them.
 
 ### New
 
-- A favorite is a file that says where it is: Tracker lists favorites and opens
+- A favourite is a file that says where it is: Tracker lists favourites and opens
   one in Maps, and Spotty finds them.
 - The search's corners are round, as the field's in it are.
 - The search is wider, so longer names and addresses fit.
