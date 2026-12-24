@@ -2,10 +2,9 @@
 
 **A map viewer for [Haiku](https://www.haiku-os.org).**
 
-Maps brings [OpenStreetMap](https://www.openstreetmap.org) to your desktop: the
-map of the whole world, made by the people who live in it. Look up a café, and
-see when it opens, whether it has Wi-Fi and whether a wheelchair can get in,
-where these are known. Keep the places you like, and Spotty finds them again.
+Maps is a map of the whole world, based on
+[OpenStreetMap](https://www.openstreetmap.org). Find the street you need, wander
+through cities you've never been to, and save the places you want to visit.
 
 [![ci](https://img.shields.io/github/actions/workflow/status/sente-os/maps/ci.yml?branch=main&label=ci)](https://github.com/sente-os/maps/actions/workflows/ci.yml)
 [![release](https://img.shields.io/github/v/release/sente-os/maps?label=release)](https://github.com/sente-os/maps/releases)
@@ -16,6 +15,8 @@ where these are known. Keep the places you like, and Spotty finds them again.
 
 ## Features
 
+- **Know before you go**: see when a café opens, whether it has Wi-Fi and whether a wheelchair can get in, where these are known.
+- **Your favourite places**: keep the ones you like, and [Spotty](https://github.com/sente-os/spotty) finds them again.
 - **There without internet**: the parts of the map you looked at lately open again offline.
 - **Ready to pass on**: copy a place's name, address and coordinates at one press, and send them to a friend.
 
